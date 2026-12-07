@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4efec">
+<title>مكتبة الأصوات</title>
+<style>
+:root{
+  --page:#ffffff; --sand:#f4efec; --ink:#251f21; --ink2:#585254; --ink4:#c0bebf;
+  --line:#eae9ea; --teal:#73a89a; --red:#ed313e;
+  --r:16px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:var(--sand); color:var(--ink); font-size:16px; line-height:1.6;
+  font-family:system-ui,-apple-system,"Segoe UI","Noto Kufi Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;
+  padding:0 0 40px; min-height:100vh;
+}
+.wrap{max-width:640px;margin:0 auto;background:var(--page);min-height:100vh;padding:20px 18px 48px}
+h1{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:600}
+.sub{margin:0;color:var(--ink2);font-size:14px}
+.card{background:var(--page);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:16px 0}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0 4px}
+.actions .btn{font-size:14px;padding:0 8px;white-space:nowrap}
+.btn{
+  appearance:none;border:1px solid var(--line);background:var(--page);color:var(--ink);
+  font:inherit;font-weight:600;font-size:15px;border-radius:12px;padding:0 14px;min-height:52px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;width:100%
+}
+.btn:active{transform:scale(.985)}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.teal{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--red);border-color:#f3c9cc}
+.btn[disabled]{opacity:.45}
+.btn.small{min-height:40px;font-size:14px;padding:0 10px;border-radius:10px;width:auto}
+.hidden{display:none!important}
+.row{display:flex;align-items:center;gap:10px}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.label{font-size:13px;color:var(--ink2)}
+.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+/* recorder */
+.rec-top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.meter{height:8px;background:var(--line);border-radius:99px;overflow:hidden;flex:1}
+.meter > i{display:block;height:100%;width:0;background:var(--teal);transition:width .08s linear}
+.big-time{font-size:34px;font-weight:600;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+/* editor */
+.wave-box{position:relative;margin:10px 0 6px;touch-action:none}
+canvas{display:block;width:100%;height:120px;background:#fbfafa;border-radius:10px;border:1px solid var(--line)}
+.sel{position:absolute;top:0;bottom:0;background:rgba(115,168,154,.16);pointer-events:none;border-radius:4px}
+.handle{position:absolute;top:-6px;bottom:-6px;width:26px;margin-inline-start:-13px;display:flex;align-items:center;justify-content:center;cursor:ew-resize}
+.handle i{width:4px;height:100%;background:var(--ink);border-radius:99px;display:block}
+.handle.end i{background:var(--ink)}
+.playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--red);margin-inline-start:-1px;pointer-events:none}
+.times{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2);margin-bottom:10px}
+/* library */
+.voice{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px;background:var(--page)}
+.voice h3{margin:0;font-size:16px;font-weight:600}
+.voice .m{font-size:13px;color:var(--ink2);margin-top:2px}
+.voice .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.note{font-size:13px;color:var(--ink2);background:var(--sand);border-radius:10px;padding:10px 12px;margin:12px 0 0}
+.empty{text-align:center;color:var(--ink2);padding:26px 10px;border:1px dashed var(--line);border-radius:14px}
+/* dialog */
+dialog{border:0;border-radius:18px;padding:0;max-width:420px;width:calc(100% - 32px);color:var(--ink)}
+dialog::backdrop{background:rgba(37,31,33,.45)}
+.dlg-in{padding:18px}
+.dlg-in h2{margin:0 0 12px;font-size:19px;font-weight:600}
+input[type=text],textarea{
+  width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)
+}
+textarea{resize:vertical;min-height:64px}
+.dlg-actions{display:flex;gap:10px;margin-top:14px}
+#toast{
+  position:fixed;inset-inline:0;bottom:18px;margin:auto;width:max-content;max-width:calc(100% - 32px);
+  background:var(--ink);color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;
+  opacity:0;transform:translateY(8px);transition:.18s;pointer-events:none;z-index:50
+}
+#toast.on{opacity:1;transform:translateY(0)}
+.err{color:var(--red);font-size:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>مكتبة الأصوات</h1>
+    <p class="sub" id="meta">جاهزة</p>
+  </header>
+
+  <div class="actions">
+    <button class="btn primary" id="btnRecord">● سجّل صوتك</button>
+    <button class="btn" id="btnImport">＋ استورد ملف</button>
+    <input id="file" type="file" accept="audio/*" hidden>
+  </div>
+
+  <section class="card hidden" id="recorder">
+    <div class="rec-top">
+      <span class="dot"></span>
+      <span class="label">جارٍ التسجيل</span>
+      <span class="meter"><i id="lvl"></i></span>
+    </div>
+    <div class="big-time mono" id="recTime">0:00</div>
+    <div class="dlg-actions">
+      <button class="btn teal" id="btnStop">إيقاف ومراجعة</button>
+      <button class="btn ghost" id="btnCancelRec">إلغاء</button>
+    </div>
+    <p class="note">سجّل في مكان هادئ، بصوت طبيعي، من ١٠ إلى ٣٠ ثانية. كل ما تسجّله يبقى على تليفونك.</p>
+    <div class="err hidden" id="recErr"></div>
+  </section>
+
+  <section class="card hidden" id="editor">
+    <div class="spread">
+      <strong id="edTitle">اقتطاع المقطع</strong>
+      <span class="label mono" id="edLen">—</span>
+    </div>
+    <div class="wave-box" id="waveBox">
+      <canvas id="wave"></canvas>
+      <div class="sel" id="sel"></div>
+      <div class="handle start" id="hStart"><i></i></div>
+      <div class="handle end" id="hEnd"><i></i></div>
+      <div class="playhead hidden" id="head"></div>
+    </div>
+    <div class="times mono"><span id="tStart">0:00.0</span><span id="tEnd">0:00.0</span></div>
+    <div class="dlg-actions">
+      <button class="btn" id="btnPreview">▶ اسمع المقطع</button>
+      <button class="btn primary" id="btnSave">احفظ الصوت</button>
+    </div>
+    <div class="dlg-actions">
+      <button class="btn ghost small" id="btnWhole">اختَر الكل</button>
+      <button class="btn ghost small" id="btnCloseEd">إغلاق</button>
+    </div>
+  </section>
+
+  <section id="library">
+    <div class="spread" style="margin:22px 0 10px">
+      <strong>أصواتك</strong>
+      <span class="label" id="count">—</span>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <p class="note" id="hint">التسجيل بيتم من مايك التليفون، والملفات بتتحفظ جوّه المتصفح على جهازك. لو قفلت الصفحة تفتح تاني وتلاقيها زي ما هي.</p>
+</div>
+
+<dialog id="nameDlg">
+  <form method="dialog" class="dlg-in" id="nameForm">
+    <h2 id="dlgTitle">اسم الصوت</h2>
+    <input type="text" id="voiceName" placeholder="مثال: صوتي — قراءة هادية" maxlength="60" autocomplete="off">
+    <div style="height:10px"></div>
+    <textarea id="voiceNote" placeholder="ملاحظة (اختياري): الميك، اللغة، اللهجة…" maxlength="160"></textarea>
+    <div class="dlg-actions">
+      <button class="btn primary" value="ok" id="dlgOk">حفظ</button>
+      <button class="btn ghost" value="cancel" formnovalidate>إلغاء</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- tiny helpers ---------- */
+var $ = function(id){ return document.getElementById(id); };
+function toast(msg){ var t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove('on');},2200); }
+function fmt(t){ if(!isFinite(t)||t<0) t=0; var m=Math.floor(t/60), s=t-m*60; return m+':'+(s<10?'0':'')+s.toFixed(1); }
+function fmtShort(t){ var m=Math.floor(t/60), s=Math.round(t-m*60); return m+':'+(s<10?'0':'')+s; }
+function bytes(n){ if(n<1024) return n+' بايت'; if(n<1048576) return (n/1024).toFixed(0)+' ك.ب'; return (n/1048576).toFixed(1)+' م.ب'; }
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+
+/* ---------- storage (IndexedDB) ---------- */
+var DB_NAME='voicelib', DB_VER=1, dbp=null;
+function db(){
+  if(dbp) return dbp;
+  dbp = new Promise(function(res,rej){
+    var r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = function(){
+      var d = r.result;
+      if(!d.objectStoreNames.contains('voices')){
+        var s = d.createObjectStore('voices', {keyPath:'id'});
+        s.createIndex('createdAt','createdAt');
+      }
+    };
+    r.onsuccess = function(){ res(r.result); };
+    r.onerror = function(){ rej(r.error); };
+  });
+  return dbp;
+}
+function tx(mode){ return db().then(function(d){ return d.transaction('voices', mode).objectStore('voices'); }); }
+function req(r){ return new Promise(function(res,rej){ r.onsuccess=function(){res(r.result);}; r.onerror=function(){rej(r.error);}; }); }
+function allVoices(){ return tx('readonly').then(function(s){ return req(s.getAll()); }).then(function(v){ return (v||[]).sort(function(a,b){ return b.createdAt-a.createdAt; }); }); }
+function putVoice(v){ return tx('readwrite').then(function(s){ return req(s.put(v)); }); }
+function delVoice(id){ return tx('readwrite').then(function(s){ return req(s.delete(id)); }); }
+function getVoice(id){ return tx('readonly').then(function(s){ return req(s.get(id)); }); }
+
+/* ---------- audio context ---------- */
+var AC = window.AudioContext || window.webkitAudioContext;
+var actx = null;
+function ctx(){ if(!actx) actx = new AC(); if(actx.state==='suspended') actx.resume(); return actx; }
+
+/* ---------- recorder ---------- */
+var rec = { mr:null, chunks:[], stream:null, t0:0, timer:null, analyser:null, raf:0, mime:'' };
+var MAX_SEC = 300;
+
+function pickMime(){
+  if(!window.MediaRecorder) return '';
+  var cands = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+  for(var i=0;i<cands.length;i++){ if(MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(cands[i])) return cands[i]; }
+  return '';
+}
+
+function startRecording(){
+  var err = $('recErr'); err.classList.add('hidden');
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+    return showRecErr('المتصفح ده مش بيدعم التسجيل من الميك. جرّب تفتح الصفحة في Chrome.');
+  }
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1}})
+  .then(function(stream){
+    rec.stream = stream;
+    rec.mime = pickMime();
+    var opts = rec.mime ? {mimeType:rec.mime} : {};
+    rec.mr = new MediaRecorder(stream, opts);
+    rec.chunks = [];
+    rec.mr.ondataavailable = function(e){ if(e.data && e.data.size) rec.chunks.push(e.data); };
+    rec.mr.onstop = function(){
+      stopStream();
+      var type = rec.mime || (rec.chunks[0] && rec.chunks[0].type) || 'audio/webm';
+      var blob = new Blob(rec.chunks, {type:type.split(';')[0]});
+      rec.chunks = [];
+      if(blob.size < 2000){ toast('التسجيل قصير جدًا'); return; }
+      openEditor(blob, null, null);
+    };
+    rec.mr.start(250);
+    rec.t0 = Date.now();
+    $('recorder').classList.remove('hidden');
+    $('btnRecord').disabled = true;
+    tickRec();
+    meter(stream);
+  })
+  .catch(function(e){
+    var msg = 'مش قادر أفتح الميك. ';
+    if(e && (e.name==='NotAllowedError' || e.name==='SecurityError')) msg += 'لازم تسمح للموقع باستخدام المايك من إعدادات المتصفح.';
+    else if(e && e.name==='NotFoundError') msg += 'مفيش مايك متاح.';
+    else if(e && e.name==='NotReadableError') msg += 'المايك مشغول بتطبيق تاني.';
+    else msg += (e && e.message) || '';
+    showRecErr(msg);
+  });
+}
+function showRecErr(m){ var e=$('recErr'); e.textContent=m; e.classList.remove('hidden'); }
+function stopStream(){
+  if(rec.stream){ rec.stream.getTracks().forEach(function(t){ t.stop(); }); rec.stream=null; }
+  if(rec.raf) cancelAnimationFrame(rec.raf), rec.raf=0;
+  if(rec.timer) clearInterval(rec.timer), rec.timer=null;
+  $('lvl').style.width='0%';
+}
+function tickRec(){
+  rec.timer = setInterval(function(){
+    var s = (Date.now()-rec.t0)/1000;
+    $('recTime').textContent = fmtShort(s);
+    if(s >= MAX_SEC) stopRecording();
+  }, 200);
+}
+function meter(stream){
+  var a = ctx().createAnalyser();
+  a.fftSize = 512;
+  var src = ctx().createMediaStreamSource(stream);
+  src.connect(a);
+  var buf = new Uint8Array(a.frequencyBinCount);
+  (function loop(){
+    a.getByteTimeDomainData(buf);
+    var peak=0;
+    for(var i=0;i<buf.length;i++){ var v=Math.abs(buf[i]-128)/128; if(v>peak) peak=v; }
+    $('lvl').style.width = Math.min(100, Math.round(peak*180))+'%';
+    rec.raf = requestAnimationFrame(loop);
+  })();
+}
+function stopRecording(){
+  if(rec.mr && rec.mr.state !== 'inactive'){ try{ rec.mr.stop(); }catch(e){} }
+  $('recorder').classList.add('hidden');
+  $('btnRecord').disabled = false;
+}
+
+/* ---------- editor ---------- */
+var ed = { buffer:null, blob:null, start:0, end:0, id:null, src:null, raf:0, playing:false, peaks:null };
+
+function openEditor(blob, existingId, trim){
+  ed.blob = blob; ed.id = existingId || null;
+  var fr = new FileReader();
+  fr.onload = function(){
+    ctx().decodeAudioData(fr.result.slice(0))
+      .then(function(buf){
+        ed.buffer = buf;
+        ed.start = trim ? trim.start : 0;
+        ed.end = trim ? trim.end : buf.duration;
+        $('edTitle').textContent = existingId ? 'تعديل المقطع' : 'اقتطاع المقطع';
+        $('editor').classList.remove('hidden');
+        $('recorder').classList.add('hidden');
+        computePeaks();
+        draw();
+        layoutHandles();
+        $('editor').scrollIntoView({behavior:'smooth', block:'center'});
+      })
+      .catch(function(){ toast('الملف ده مش مقروء كصوت'); });
+  };
+  fr.readAsArrayBuffer(blob);
+}
+
+function computePeaks(){
+  var b = ed.buffer, N = 600, data = b.getChannelData(0);
+  var step = Math.max(1, Math.floor(data.length/N));
+  var peaks = new Float32Array(N), max = 0;
+  for(var i=0;i<N;i++){
+    var s = i*step, m=0;
+    for(var j=0;j<step && s+j<data.length;j+=4){ var v=Math.abs(data[s+j]); if(v>m) m=v; }
+    peaks[i]=m; if(m>max) max=m;
+  }
+  if(max > 0.001){ for(var k=0;k<N;k++) peaks[k] = Math.min(1, peaks[k]/max); }
+  ed.peaks = peaks;
+}
+
+function draw(){
+  var c = $('wave'), box = $('waveBox');
+  var w = Math.round(box.getBoundingClientRect().width) || 320, h = 120;
+  var dpr = Math.min(2, window.devicePixelRatio||1);
+  c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+  var g = c.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  if(!ed.peaks) return;
+  var n = ed.peaks.length;
+  var x0 = (ed.start/ed.buffer.duration)*w, x1 = (ed.end/ed.buffer.duration)*w;
+  for(var i=0;i<n;i++){
+    var x = (i/n)*w;
+    var amp = ed.peaks[i];
+    var bh = Math.max(1, amp*(h-16));
+    var inside = x>=x0 && x<=x1;
+    g.fillStyle = inside ? '#251f21' : '#dcdadb';
+    g.fillRect(x, (h-bh)/2, Math.max(1, w/n - 0.5), bh);
+  }
+  // edges
+  g.fillStyle = '#73a89a';
+  g.fillRect(x0, 0, Math.max(1,x1-x0), 3);
+}
+
+function layoutHandles(){
+  var w = Math.round($('waveBox').getBoundingClientRect().width) || 320;
+  var d = ed.buffer.duration || 1;
+  $('hStart').style.insetInlineStart = (ed.start/d*100)+'%';
+  $('hEnd').style.insetInlineStart = (ed.end/d*100)+'%';
+  var x0 = (ed.start/d)*w, x1 = (ed.end/d)*w;
+  var sel = $('sel');
+  sel.style.insetInlineStart = (ed.start/d*100)+'%';
+  sel.style.width = Math.max(0, (ed.end-ed.start)/d*100)+'%';
+  $('tStart').textContent = fmt(ed.start);
+  $('tEnd').textContent = fmt(ed.end);
+  $('edLen').textContent = 'المدة ' + fmt(ed.end-ed.start);
+  draw();
+}
+
+var drag = null;
+function timeFromX(clientX){
+  var box = $('waveBox'), r = box.getBoundingClientRect();
+  var x = clientX - r.left;
+  // RTL: inset-inline-start maps to the right edge; convert
+  var rtl = getComputedStyle(box).direction === 'rtl';
+  var frac = rtl ? (r.width - x)/r.width : x/r.width;
+  frac = Math.max(0, Math.min(1, frac));
+  return frac * ed.buffer.duration;
+}
+function bindDrag(){
+  var box = $('waveBox');
+  function down(which){ return function(ev){
+    ev.preventDefault();
+    drag = which;
+    box.setPointerCapture && box.setPointerCapture(ev.pointerId);
+  }; }
+  $('hStart').addEventListener('pointerdown', down('start'));
+  $('hEnd').addEventListener('pointerdown', down('end'));
+  box.addEventListener('pointerdown', function(ev){
+    if(drag) return;
+    if(!ed.buffer) return;
+    var t = timeFromX(ev.clientX);
+    var d = ed.buffer.duration;
+    // nearest handle wins
+    if(Math.abs(t-ed.start) < Math.abs(t-ed.end)) { drag='start'; } else { drag='end'; }
+    move(t);
+  });
+  box.addEventListener('pointermove', function(ev){
+    if(!drag || !ed.buffer) return;
+    ev.preventDefault();
+    move(timeFromX(ev.clientX));
+  });
+  function up(ev){ if(drag){ drag=null; try{ box.releasePointerCapture(ev.pointerId); }catch(e){} } }
+  box.addEventListener('pointerup', up);
+  box.addEventListener('pointercancel', up);
+  function move(t){
+    var minGap = 0.15;
+    if(drag==='start'){ ed.start = Math.min(t, ed.end-minGap); }
+    else { ed.end = Math.max(t, ed.start+minGap); }
+    ed.start = Math.max(0, ed.start); ed.end = Math.min(ed.buffer.duration, ed.end);
+    layoutHandles();
+  }
+}
+
+function previewSelection(){
+  stopPlayback();
+  var a = ctx();
+  var src = a.createBufferSource();
+  src.buffer = ed.buffer;
+  src.connect(a.destination);
+  src.start(0, ed.start, Math.max(0.05, ed.end-ed.start));
+  ed.src = src; ed.playing = true;
+  $('btnPreview').textContent = '■ وقف';
+  var head = $('head'); head.classList.remove('hidden');
+  var d = ed.buffer.duration, w = $('waveBox').clientWidth||320;
+  var rtl = getComputedStyle($('waveBox')).direction==='rtl';
+  var t0 = performance.now();
+  (function anim(){
+    var el = (performance.now()-t0)/1000;
+    var pos = ed.start + el;
+    if(pos >= ed.end){ stopPlayback(); return; }
+    var pct = pos/d*100;
+    head.style.insetInlineStart = pct+'%';
+    ed.raf = requestAnimationFrame(anim);
+  })();
+  src.onended = function(){ stopPlayback(); };
+}
+function stopPlayback(){
+  if(ed.src){ try{ ed.src.onended=null; ed.src.stop(); }catch(e){} ed.src=null; }
+  if(ed.raf){ cancelAnimationFrame(ed.raf); ed.raf=0; }
+  ed.playing = false;
+  $('btnPreview').textContent = '▶ اسمع المقطع';
+  $('head').classList.add('hidden');
+}
+
+/* ---------- WAV encode ---------- */
+function encodeWav(buffer, start, end){
+  var sr = buffer.sampleRate;
+  var s0 = Math.max(0, Math.floor(start*sr));
+  var s1 = Math.min(buffer.length, Math.floor(end*sr));
+  var len = Math.max(1, s1-s0);
+  var nch = buffer.numberOfChannels;
+  var mix = new Float32Array(len);
+  for(var c=0;c<nch;c++){
+    var d = buffer.getChannelData(c);
+    for(var i=0;i<len;i++) mix[i] += d[s0+i]/nch;
+  }
+  var ab = new ArrayBuffer(44 + len*2), v = new DataView(ab);
+  function str(off,s){ for(var i=0;i<s.length;i++) v.setUint8(off+i, s.charCodeAt(i)); }
+  str(0,'RIFF'); v.setUint32(4, 36+len*2, true); str(8,'WAVE'); str(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  str(36,'data'); v.setUint32(40, len*2, true);
+  var o = 44;
+  for(var i2=0;i2<len;i2++){
+    var s = Math.max(-1, Math.min(1, mix[i2]));
+    v.setInt16(o, s<0 ? s*0x8000 : s*0x7FFF, true);
+    o += 2;
+  }
+  return new Blob([ab], {type:'audio/wav'});
+}
+
+/* ---------- save ---------- */
+var pendingSave = null;
+function askSave(){
+  if(!ed.buffer) return;
+  if(ed.end-ed.start < 0.3){ toast('المقطع قصير أوي'); return; }
+  pendingSave = true;
+  $('dlgTitle').textContent = ed.id ? 'تعديل الاسم' : 'اسم الصوت';
+  if(ed.id){
+    getVoice(ed.id).then(function(v){ if(v){ $('voiceName').value=v.name; $('voiceNote').value=v.note||''; } });
+  } else {
+    $('voiceName').value = '';
+    $('voiceNote').value = '';
+  }
+  $('nameDlg').showModal();
+  setTimeout(function(){ $('voiceName').focus(); }, 50);
+}
+
+function commitSave(name, note){
+  var trim = {start: ed.start, end: ed.end};
+  var dur = ed.end - ed.start;
+  if(ed.id){
+    getVoice(ed.id).then(function(v){
+      if(!v) return;
+      v.name = name; v.note = note; v.trim = trim; v.duration = dur;
+      return putVoice(v);
+    }).then(function(){ toast('اتحدّث'); closeEditor(); render(); });
+    return;
+  }
+  var v = {
+    id: uid(), name: name, note: note, createdAt: Date.now(),
+    duration: dur, total: ed.buffer.duration, trim: trim,
+    mime: ed.blob.type || 'audio/webm', size: ed.blob.size, blob: ed.blob
+  };
+  putVoice(v).then(function(){ toast('اتحفظ في مكتبتك'); closeEditor(); render(); })
+  .catch(function(e){ toast('مش قادر أحفظ: '+e); });
+}
+
+function closeEditor(){
+  stopPlayback();
+  $('editor').classList.add('hidden');
+  ed.buffer=null; ed.blob=null; ed.id=null; ed.peaks=null;
+}
+
+/* ---------- library render ---------- */
+var playingId = null, libSrc = null, bufCache = {};
+
+function render(){
+  var list = $('list');
+  allVoices().then(function(voices){
+    $('count').textContent = voices.length ? voices.length + (voices.length===1?' صوت':' أصوات') : '—';
+    var total = voices.reduce(function(a,v){ return a + (v.size||0); }, 0);
+    $('meta').textContent = voices.length ? (voices.length + ' صوت · ' + bytes(total) + ' على الجهاز') : 'جاهزة للتسجيل';
+    if(!voices.length){
+      list.innerHTML = '<div class="empty">لسه مفيش أصوات.<br>سجّل أول مقطع بزرار «سجّل صوتك».</div>';
+      return;
+    }
+    list.innerHTML = '';
+    voices.forEach(function(v){
+      var el = document.createElement('div');
+      el.className = 'voice';
+      var d = new Date(v.createdAt);
+      var date = d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear();
+      el.innerHTML =
+        '<div class="spread"><h3></h3><span class="label mono"></span></div>' +
+        '<div class="m"></div>' +
+        '<div class="tools">' +
+          '<button class="btn small" data-act="play">▶ اسمع</button>' +
+          '<button class="btn small" data-act="export">⤓ صدّر WAV</button>' +
+          '<button class="btn small" data-act="trim">✂ اقتطاع</button>' +
+          '<button class="btn small" data-act="rename">✎ اسم</button>' +
+          '<button class="btn small danger" data-act="del">حذف</button>' +
+        '</div>';
+      el.querySelector('h3').textContent = v.name;
+      el.querySelector('.label').textContent = fmtShort(v.duration);
+      el.querySelector('.m').textContent = (v.note ? v.note + ' · ' : '') + date + ' · ' + bytes(v.size||0);
+      el.addEventListener('click', function(ev){
+        var b = ev.target.closest('button'); if(!b) return;
+        var act = b.getAttribute('data-act');
+        if(act==='play') playVoice(v, b);
+        if(act==='export') exportVoice(v);
+        if(act==='trim') openEditor(v.blob, v.id, v.trim);
+        if(act==='rename'){ ed.buffer=null; ed.id=v.id; $('dlgTitle').textContent='تعديل الاسم'; $('voiceName').value=v.name; $('voiceNote').value=v.note||''; pendingSave='rename'; $('nameDlg').showModal(); }
+        if(act==='del') confirmDelete(v, el);
+      });
+      list.appendChild(el);
+    });
+  });
+}
+
+function confirmDelete(v, el){
+  if(el.dataset.confirm==='1'){
+    delVoice(v.id).then(function(){ toast('اتحذف'); render(); });
+    return;
+  }
+  el.dataset.confirm='1';
+  var b = el.querySelector('[data-act="del"]');
+  b.textContent = 'متأكد؟ اضغط تاني';
+  setTimeout(function(){ el.dataset.confirm='0'; b.textContent='حذف'; }, 4000);
+}
+
+function decodeBlob(blob){
+  var key = blob.size + ':' + (blob.name||'');
+  return ctx().decodeAudioData(blob.slice(0).arrayBuffer ? blob.arrayBuffer() : blob.arrayBuffer())
+    .then(function(b){ return b; });
+}
+
+function playVoice(v, btn){
+  stopLib();
+  if(playingId === v.id){ playingId=null; return; }
+  v.blob.arrayBuffer().then(function(ab){
+    return ctx().decodeAudioData(ab);
+  }).then(function(buf){
+    var a = ctx();
+    var src = a.createBufferSource();
+    src.buffer = buf;
+    src.connect(a.destination);
+    var s = v.trim ? v.trim.start : 0;
+    var e = v.trim ? v.trim.end : buf.duration;
+    src.start(0, s, Math.max(0.05, e-s));
+    libSrc = src; playingId = v.id;
+    btn.textContent = '■ وقف';
+    btn.dataset.label = '▶ اسمع';
+    src.onended = function(){ stopLib(); };
+  }).catch(function(){ toast('مش قادر أشغّل الملف'); });
+}
+function stopLib(){
+  if(libSrc){ try{ libSrc.onended=null; libSrc.stop(); }catch(e){} libSrc=null; }
+  playingId = null;
+  Array.prototype.forEach.call(document.querySelectorAll('.voice button[data-act="play"]'), function(b){ b.textContent='▶ اسمع'; });
+}
+
+function exportVoice(v){
+  toast('بجهّز الملف…');
+  v.blob.arrayBuffer().then(function(ab){
+    return ctx().decodeAudioData(ab);
+  }).then(function(buf){
+    var s = v.trim ? v.trim.start : 0, e = v.trim ? v.trim.end : buf.duration;
+    var wav = encodeWav(buf, s, e);
+    var fname = (v.name||'voice').replace(/[\\/:*?"<>|]+/g,'').slice(0,40) + '.wav';
+    var file = new File([wav], fname, {type:'audio/wav'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      navigator.share({files:[file], title: fname}).then(function(){ toast('جاهز للإرسال'); }).catch(function(){ download(wav, fname); });
+    } else {
+      download(wav, fname);
+    }
+  }).catch(function(e){ toast('التصدير فشل: '+e); });
+}
+function download(blob, name){
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = name; a.rel='noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
+  toast('اتحمّل: ' + name);
+}
+
+/* ---------- import ---------- */
+function importFile(file){
+  if(!file) return;
+  if(file.size > 60*1024*1024){ toast('الملف كبير أوي (أكبر من ٦٠ م.ب)'); return; }
+  openEditor(file, null, null);
+}
+
+/* ---------- wire up ---------- */
+$('btnRecord').addEventListener('click', function(){ ctx(); startRecording(); });
+$('btnStop').addEventListener('click', stopRecording);
+$('btnCancelRec').addEventListener('click', function(){
+  if(rec.mr && rec.mr.state!=='inactive'){ rec.mr.onstop=null; try{rec.mr.stop();}catch(e){} }
+  stopStream(); $('recorder').classList.add('hidden'); $('btnRecord').disabled=false;
+});
+$('btnImport').addEventListener('click', function(){ $('file').click(); });
+$('file').addEventListener('change', function(ev){ importFile(ev.target.files && ev.target.files[0]); ev.target.value=''; });
+$('btnPreview').addEventListener('click', function(){ ed.playing ? stopPlayback() : previewSelection(); });
+$('btnSave').addEventListener('click', askSave);
+$('btnWhole').addEventListener('click', function(){ if(!ed.buffer) return; ed.start=0; ed.end=ed.buffer.duration; layoutHandles(); });
+$('btnCloseEd').addEventListener('click', closeEditor);
+$('nameDlg').addEventListener('close', function(){
+  if($('nameDlg').returnValue !== 'ok'){ pendingSave=null; return; }
+  var name = ($('voiceName').value||'').trim();
+  if(!name){ name = 'صوت ' + new Date().toLocaleDateString('ar-EG'); }
+  var note = ($('voiceNote').value||'').trim();
+  if(pendingSave === 'rename' && ed.id){
+    getVoice(ed.id).then(function(v){ if(v){ v.name=name; v.note=note; return putVoice(v); } }).then(function(){ toast('اتحدّث'); ed.id=null; render(); });
+    pendingSave = null; return;
+  }
+  if(pendingSave === true){ commitSave(name, note); }
+  pendingSave = null;
+});
+window.addEventListener('resize', function(){ if(ed.buffer){ computePeaks(); layoutHandles(); } });
+document.addEventListener('visibilitychange', function(){ if(document.hidden){ stopPlayback(); stopLib(); } });
+
+bindDrag();
+render();
+window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: render, ed: ed };
+})();
+</script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
+</body>
+</html>
