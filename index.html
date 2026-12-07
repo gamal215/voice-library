@@ -261,7 +261,7 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
     </div>
     <div class="actions" style="margin-top:12px">
       <button class="btn primary" type="button" id="singPlay">▶ غنّي</button>
-      <button class="btn" type="button" id="singExport">⤓ صدّر غنا WAV</button>
+      <button class="btn" type="button" id="singExport">⤓ نزّل الغنا</button>
     </div>
     <p class="label" id="singState" style="margin-top:10px"></p>
   </div>
@@ -2932,7 +2932,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             a.href = url; a.download = 'غنا.wav'; a.rel = 'noopener';
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-            say('اتنزّل: غنا.wav · ' + Math.round(buf.duration) + ' ثانية');
+            say('اتنزّل ملف الغنا · ' + Math.round(buf.duration) + ' ثانية');
         }).catch(function () { say('التصدير فشل.'); });
     }
     function init() {
