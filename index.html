@@ -394,6 +394,13 @@ body{padding-bottom:112px}
 <div id="toast"></div>
 
 <script>
+var AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+function arDigits(n){ return String(n).replace(/[0-9]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.charAt(+d); }); }
+function arDay(d){ return arDigits(d.getDate())+' '+AR_MONTHS[d.getMonth()]+' '+arDigits(d.getFullYear()); }
+function arClock(d){ var h=d.getHours(), m=d.getMinutes(), sfx=(h<12?'ص':'م'); h=h%12; if(h===0) h=12;
+  return arDigits(h)+':'+arDigits(m<10?('0'+m):m)+' '+sfx; }
+</script>
+<script>
 (function(){
 'use strict';
 
@@ -404,9 +411,6 @@ function fmt(t){ if(!isFinite(t)||t<0) t=0; var m=Math.floor(t/60), s=t-m*60; re
 function fmtShort(t){ var m=Math.floor(t/60), s=Math.round(t-m*60); return m+':'+(s<10?'0':'')+s; }
 function bytes(n){ if(n<1024) return n+' بايت'; if(n<1048576) return (n/1024).toFixed(0)+' ك.ب'; return (n/1048576).toFixed(1)+' م.ب'; }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
-var AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-function arDigits(n){ return String(n).replace(/[0-9]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.charAt(+d); }); }
-function arDay(d){ return arDigits(d.getDate())+' '+AR_MONTHS[d.getMonth()]+' '+arDigits(d.getFullYear()); }
 
 /* ---------- storage (IndexedDB) ---------- */
 var DB_NAME='voicelib', DB_VER=1, dbp=null;
@@ -2293,7 +2297,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     function stamp(t) {
         try {
             var d = new Date(t);
-            return d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+            return arDay(d) + ' · ' + arClock(d);
         } catch (e) { return ''; }
     }
 
