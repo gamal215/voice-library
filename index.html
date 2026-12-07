@@ -41,6 +41,11 @@ h1{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:600}
 .spread{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .label{font-size:13px;color:var(--ink2)}
 .mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+/* notice under the main actions: mic problems and import problems land here, in view */
+.notice{border:1px solid #f3c9cc;background:#fff7f7;border-radius:12px;padding:12px;margin:12px 0 0;display:block}
+.notice.ok{border-color:#cfe3dc;background:#f4faf8}
+.notice p{margin:0 0 10px;font-size:14px;line-height:1.55;color:var(--ink)}
+.notice .btn{width:auto}
 /* recorder */
 .rec-top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:pulse 1.2s infinite}
@@ -151,6 +156,11 @@ body{padding-bottom:112px}
     <input id="file" type="file" accept="audio/*" hidden>
   </div>
 
+  <div class="notice hidden" id="recNotice">
+    <p id="recNoticeText"></p>
+    <button class="btn small" id="recNoticeImport" type="button">＋ استورد ملف بدل التسجيل</button>
+  </div>
+
   <section class="card hidden" id="recorder">
     <div class="rec-top">
       <span class="dot"></span>
@@ -163,7 +173,6 @@ body{padding-bottom:112px}
       <button class="btn ghost" id="btnCancelRec">إلغاء</button>
     </div>
     <p class="note">سجّل في مكان هادئ، بصوت طبيعي، من ١٠ إلى ٣٠ ثانية. كل ما تسجّله يبقى على تليفونك.</p>
-    <div class="err hidden" id="recErr"></div>
   </section>
 
   <section class="card hidden" id="editor">
@@ -171,6 +180,7 @@ body{padding-bottom:112px}
       <strong id="edTitle">اقتطاع المقطع</strong>
       <span class="label mono" id="edLen">—</span>
     </div>
+    <div class="label mono" id="edMeta"></div>
     <div class="wave-box" id="waveBox">
       <canvas id="wave"></canvas>
       <div class="sel" id="sel"></div>
@@ -437,9 +447,12 @@ function pickMime(){
 }
 
 function startRecording(){
-  var err = $('recErr'); err.classList.add('hidden');
+  hideNotice();
+  if(!window.isSecureContext){
+    return showRecErr('الصفحة مفتوحة من غير اتصال آمن، فالمتصفح مش هيسمح بالمايك. افتح اللينك بـ https، أو استورد ملف صوت جاهز من تحت.');
+  }
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
-    return showRecErr('المتصفح ده مش بيدعم التسجيل من الميك. جرّب تفتح الصفحة في Chrome.');
+    return showRecErr('المتصفح ده مش بيدعم التسجيل من الميك. جرّب تفتح الصفحة في Chrome، أو استورد ملف صوت جاهز من تحت.');
   }
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1}})
   .then(function(stream){
@@ -465,15 +478,31 @@ function startRecording(){
     meter(stream);
   })
   .catch(function(e){
-    var msg = 'مش قادر أفتح الميك. ';
-    if(e && (e.name==='NotAllowedError' || e.name==='SecurityError')) msg += 'لازم تسمح للموقع باستخدام المايك من إعدادات المتصفح.';
-    else if(e && e.name==='NotFoundError') msg += 'مفيش مايك متاح.';
-    else if(e && e.name==='NotReadableError') msg += 'المايك مشغول بتطبيق تاني.';
-    else msg += (e && e.message) || '';
+    var n = (e && e.name) || '';
+    var msg;
+    if(n==='NotAllowedError' || n==='SecurityError'){
+      msg = 'المتصفح رفض المايك. دوس على علامة القفل (أو ⓘ) جنب عنوان الصفحة، خلّي «الميكروفون» مسموح، وبعدين جرّب تاني. ولو مش عايز، استورد ملف صوت جاهز من تحت.';
+    } else if(n==='NotFoundError' || n==='DevicesNotFoundError'){
+      msg = 'مفيش مايك متاح على الجهاز ده. استورد ملف صوت جاهز من تحت وهتشتغل عادي.';
+    } else if(n==='NotReadableError' || n==='TrackStartError' || n==='AbortError'){
+      msg = 'المايك مشغول بتطبيق تاني (مكالمة أو تسجيل شغّال). اقفله وجرّب تاني، أو استورد ملف صوت جاهز من تحت.';
+    } else if(n==='OverconstrainedError'){
+      msg = 'المايك مش مدعوم بالشكل اللي محتاجه المتصفح. جرّب تاني، أو استورد ملف صوت جاهز من تحت.';
+    } else {
+      msg = 'مش قادر أفتح الميك' + (n ? ' (' + n + ')' : '') + '. جرّب تاني، أو استورد ملف صوت جاهز من تحت.';
+    }
     showRecErr(msg);
   });
 }
-function showRecErr(m){ var e=$('recErr'); e.textContent=m; e.classList.remove('hidden'); }
+/* the message the user actually sees: in view, under the buttons, with the import way out */
+function showNotice(m, isError){
+  var box = $('recNotice');
+  $('recNoticeText').textContent = m;
+  if(isError) box.classList.remove('ok'); else box.classList.add('ok');
+  box.classList.remove('hidden');
+}
+function hideNotice(){ $('recNotice').classList.add('hidden'); }
+function showRecErr(m){ showNotice(m, true); $('btnRecord').disabled = false; }
 function stopStream(){
   if(rec.stream){ rec.stream.getTracks().forEach(function(t){ t.stop(); }); rec.stream=null; }
   if(rec.raf) cancelAnimationFrame(rec.raf), rec.raf=0;
@@ -510,16 +539,19 @@ function stopRecording(){
 /* ---------- editor ---------- */
 var ed = { buffer:null, blob:null, start:0, end:0, id:null, src:null, raf:0, playing:false, peaks:null };
 
-function openEditor(blob, existingId, trim){
+function openEditor(blob, existingId, trim, fileName){
   ed.blob = blob; ed.id = existingId || null;
   var fr = new FileReader();
   fr.onload = function(){
     ctx().decodeAudioData(fr.result.slice(0))
       .then(function(buf){
+        hideNotice();
         ed.buffer = buf;
         ed.start = trim ? trim.start : 0;
         ed.end = trim ? trim.end : buf.duration;
         $('edTitle').textContent = existingId ? 'تعديل المقطع' : 'اقتطاع المقطع';
+        /* the browser decodes every file at its own rate, so the honest line is channels and length */
+        $('edMeta').textContent = (buf.numberOfChannels > 1 ? 'ستيريو' : 'قناة واحدة') + ' · الطول ' + fmt(buf.duration);
         $('editor').classList.remove('hidden');
         $('recorder').classList.add('hidden');
         computePeaks();
@@ -527,7 +559,14 @@ function openEditor(blob, existingId, trim){
         layoutHandles();
         $('editor').scrollIntoView({behavior:'smooth', block:'center'});
       })
-      .catch(function(){ toast('الملف ده مش مقروء كصوت'); });
+      .catch(function(){
+        var nm = fileName ? ' «' + String(fileName).slice(0,40) + '»' : '';
+        showNotice('مش قادر أقرا الملف' + nm + ' كصوت. جرّب ملف WAV أو MP3 أو M4A، أو سجّل من الميك.', true);
+        $('editor').classList.add('hidden');
+      });
+  };
+  fr.onerror = function(){
+    showNotice('مش قادر أفتح الملف من الذاكرة. جرّب تختاره تاني.', true);
   };
   fr.readAsArrayBuffer(blob);
 }
@@ -846,8 +885,11 @@ function download(blob, name){
 /* ---------- import ---------- */
 function importFile(file){
   if(!file) return;
-  if(file.size > 60*1024*1024){ toast('الملف كبير أوي (أكبر من ٦٠ م.ب)'); return; }
-  openEditor(file, null, null);
+  if(!file.size){ showNotice('الملف فاضي (٠ بايت). جرّب ملف تاني.', true); return; }
+  if(file.size > 60*1024*1024){ showNotice('الملف كبير أوي (أكبر من ٦٠ م.ب). جرّب ملف أصغر.', true); return; }
+  hideNotice();
+  toast('بفتح الملف…');
+  openEditor(file, null, null, file.name);
 }
 
 /* ---------- wire up ---------- */
@@ -858,6 +900,7 @@ $('btnCancelRec').addEventListener('click', function(){
   stopStream(); $('recorder').classList.add('hidden'); $('btnRecord').disabled=false;
 });
 $('btnImport').addEventListener('click', function(){ $('file').click(); });
+$('recNoticeImport').addEventListener('click', function(){ $('file').click(); });
 $('file').addEventListener('change', function(ev){ importFile(ev.target.files && ev.target.files[0]); ev.target.value=''; });
 $('btnPreview').addEventListener('click', function(){ ed.playing ? stopPlayback() : previewSelection(); });
 $('btnSave').addEventListener('click', askSave);
