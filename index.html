@@ -1402,7 +1402,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             var name = 'melody-' + SongEngine.NAMES[song.root] + '-' + song.bpm + '.wav';
             var file = new File([blob], name, { type: 'audio/wav' });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                navigator.share({ files: [file], title: name }).then(function () { st.textContent = was; }).catch(function () { dl(blob, name, st, was); });
+                navigator.share({ files: [file], title: name }).then(function () { st.textContent = 'اتحمّل: ' + name; }).catch(function () { dl(blob, name, st, was); });
             } else { dl(blob, name, st, was); }
         }).catch(function () { st.textContent = 'التصدير فشل'; });
     }
@@ -1413,7 +1413,6 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
         st.textContent = 'اتحمّل: ' + name;
-        setTimeout(function () { st.textContent = was; }, 4000);
     }
 
     function init() {
