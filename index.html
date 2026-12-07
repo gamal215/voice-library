@@ -218,18 +218,29 @@ body{padding-bottom:84px}
         <option value="4">٤ بارات</option>
       </select></span>
     </div>
+    <div class="brow">
+      <span class="blab">الكثافة</span>
+      <span class="bctl"><select id="beatDensity" class="btn small" style="min-height:40px">
+        <option value="1">خفيف</option>
+        <option value="2" selected>متوسط</option>
+        <option value="3">مليان</option>
+      </select></span>
+    </div>
     <div class="chips">
+      <button class="chip on" type="button" id="beatGen">اعمل إيقاع</button>
       <button class="chip" type="button" data-preset="maqsum">مقسوم</button>
       <button class="chip" type="button" data-preset="pop">بوب</button>
       <button class="chip" type="button" data-preset="trap">تراب</button>
       <button class="chip" type="button" data-preset="rock">روك</button>
+      <button class="chip" type="button" data-preset="baladi">بلدي</button>
+      <button class="chip" type="button" data-preset="hiphop">هيب هوب</button>
       <button class="chip" type="button" id="beatFill">حطّ فل</button>
       <button class="chip" type="button" id="beatClearFill">امسح الفل</button>
       <button class="chip" type="button" id="beatClear">امسح الكل</button>
     </div>
     <div id="beatGrid" style="margin-top:12px"></div>
     <p class="label" id="beatExportState" style="margin-top:10px"></p>
-    <p class="note">دوس على المربعات تكوّن الخبطة. كل صف صوت، وكل عمود سُدس عشر. «فل» بيحطّ لفّة في آخر بار.</p>
+    <p class="note">دوس على المربعات تكوّن الخبطة. سبع أصوات، كل صف صوت وكل عمود سُدس عشر. «اعمل إيقاع» يكوّن لك خبطة جاهزة على الكثافة اللي تختارها، و«فل» بيحطّ لفّة في آخر بار.</p>
   </div>
 </div>
 <div id="tab-chord" class="hidden">
@@ -257,6 +268,14 @@ body{padding-bottom:84px}
       <span class="bctl chips" style="margin:0">
         <button class="chip on" type="button" data-voicing="triad">ثلاثي</button>
         <button class="chip" type="button" data-voicing="seventh">سباعي</button>
+      </span>
+    </div>
+    <div class="brow">
+      <span class="blab">الصوت</span>
+      <span class="bctl chips" style="margin:0">
+        <button class="chip on" type="button" data-inst="piano">بيانو</button>
+        <button class="chip" type="button" data-inst="ney">ناي</button>
+        <button class="chip" type="button" data-inst="guitar">جيتار</button>
       </span>
     </div>
     <div class="brow">
@@ -850,9 +869,13 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         if (shared.state === 'suspended') shared.resume();
         return shared;
     }
+    var noiseCache = {};
     function noise(c, dur) {
+        var key = c.sampleRate + ':' + dur;
+        if (noiseCache[key]) return noiseCache[key];
         var n = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
         for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        noiseCache[key] = b;
         return b;
     }
     function env(g, t, a, d, peak) {
@@ -895,7 +918,36 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         s.connect(bp); bp.connect(g); g.connect(dest);
         s.start(t); s.stop(t + 0.12);
     }
-    var VOICES = { kick: kick, snare: snare, hat: hat, perc: perc };
+    function clap(c, dest, t, v) {
+        var bp = c.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.1;
+        bp.connect(dest);
+        [0, 0.011, 0.022, 0.033].forEach(function (off, i) {
+            var s = c.createBufferSource(), g = c.createGain();
+            s.buffer = noise(c, 0.06);
+            env(g, t + off, 0.001, 0.045 + i * 0.01, (0.30 - i * 0.05) * v);
+            s.connect(g); g.connect(bp);
+            s.start(t + off); s.stop(t + off + 0.07);
+        });
+    }
+    function tom(c, dest, t, v) {
+        var o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(220, t);
+        o.frequency.exponentialRampToValueAtTime(110, t + 0.22);
+        env(g, t, 0.004, 0.24, 0.7 * v);
+        o.connect(g); g.connect(dest);
+        o.start(t); o.stop(t + 0.3);
+    }
+    function shaker(c, dest, t, v) {
+        var s = c.createBufferSource(), hp = c.createBiquadFilter(), g = c.createGain();
+        s.buffer = noise(c, 0.05);
+        hp.type = 'highpass'; hp.frequency.value = 5200;
+        env(g, t, 0.006, 0.055, 0.22 * v);
+        s.connect(hp); hp.connect(g); g.connect(dest);
+        s.start(t); s.stop(t + 0.08);
+    }
+    var VOICES = { kick: kick, snare: snare, hat: hat, perc: perc, clap: clap, tom: tom, shaker: shaker };
 
     /* pattern: {kick:[16], snare:[16], hat:[16], perc:[16]} each 0/1, fill: same for last bar */
     function schedule(c, dest, pattern, fill, bpm, swing, bars, fromStep) {
@@ -921,7 +973,22 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         var sr = sampleRate || 44100;
         var oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
         schedule(oc, oc.destination, pattern, fill, bpm, swing, bars, 0);
-        return oc.startRendering();
+        return oc.startRendering().then(function (buf) {
+            /* seven voices can stack on one step: pull the whole thing down instead of clipping */
+            var pk = 0, i, ch, d;
+            for (ch = 0; ch < buf.numberOfChannels; ch++) {
+                d = buf.getChannelData(ch);
+                for (i = 0; i < d.length; i++) { var v = Math.abs(d[i]); if (v > pk) pk = v; }
+            }
+            if (pk > 0.92) {
+                var k = 0.92 / pk;
+                for (ch = 0; ch < buf.numberOfChannels; ch++) {
+                    d = buf.getChannelData(ch);
+                    for (i = 0; i < d.length; i++) d[i] *= k;
+                }
+            }
+            return buf;
+        });
     }
     window.BeatEngine = { ctx: ctx, schedule: schedule, render: render, VOICES: VOICES };
 })();
@@ -933,21 +1000,33 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         { id: 'kick', label: 'كيك' },
         { id: 'snare', label: 'سنير' },
         { id: 'hat', label: 'هاي هات' },
-        { id: 'perc', label: 'إضافي' }
+        { id: 'perc', label: 'إضافي' },
+        { id: 'clap', label: 'تصفيق' },
+        { id: 'tom', label: 'توم' },
+        { id: 'shaker', label: 'شيكر' }
     ];
     var state = {
-        bpm: 92, swing: 0, bars: 2, playing: false, step: -1,
+        bpm: 92, swing: 0, bars: 2, playing: false, step: -1, density: 2, master: null,
         pat: { kick: [], snare: [], hat: [], perc: [] },
         fill: null, timer: null, nextTime: 0, stepIndex: 0
     };
     function blank() { var a = []; for (var i = 0; i < 16; i++) a.push(0); return a; }
-    function clone(p) { var o = {}; for (var k in p) o[k] = p[k].slice(); return o; }
+    function clone(p) {
+        var o = {};
+        for (var i = 0; i < TR.length; i++) {
+            var id = TR[i].id;
+            o[id] = (p && p[id]) ? p[id].slice() : blank();
+        }
+        return o;
+    }
 
     var PRESETS = {
         maqsum: { label: 'مقسوم', pat: { kick: [1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,0], snare: [0,0,1,0,0,1,0,0,0,0,1,0,0,0,1,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0], perc: [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0] } },
         pop: { label: 'بوب', pat: { kick: [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0], perc: [0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0] } },
         trap: { label: 'تراب', pat: { kick: [1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], perc: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1] } },
-        rock: { label: 'روك', pat: { kick: [1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1], perc: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } }
+        rock: { label: 'روك', pat: { kick: [1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1], perc: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } },
+        baladi: { label: 'بلدي', pat: { kick: [1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,0], snare: [0,0,1,0,0,1,0,1,0,0,1,0,0,1,0,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0], perc: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], clap: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], tom: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], shaker: [0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1] } },
+        hiphop: { label: 'هيب هوب', pat: { kick: [1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0], perc: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], clap: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], tom: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], shaker: [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1] } }
     };
 
     function grid() { return $('beatGrid'); }
@@ -998,6 +1077,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
     function start() {
         var c = BeatEngine.ctx();
+        if (!state.master) {
+            state.master = c.createGain();
+            state.master.gain.value = 0.72;
+            state.master.connect(c.destination);
+        }
         var stepDur = 60 / state.bpm / 4;
         state.playing = true;
         state.stepIndex = 0;
@@ -1012,7 +1096,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
                 var t = state.nextTime + (step % 2 === 1 ? stepDur * state.swing : 0);
                 for (var k in BeatEngine.VOICES) {
                     var row = use[k];
-                    if (row && row[step]) BeatEngine.VOICES[k](c, c.destination, t, row[step] === 2 ? 1 : 0.85);
+                    if (row && row[step]) BeatEngine.VOICES[k](c, state.master, t, row[step] === 2 ? 1 : 0.85);
                 }
                 (function (st) { setTimeout(function () { if (state.playing) playhead(st); }, Math.max(0, (t - c.currentTime) * 1000)); })(step);
                 state.nextTime += stepDur;
@@ -1025,15 +1109,39 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         state.pat[tr][i] = state.pat[tr][i] ? 0 : 1;
         el.classList.toggle('on', !!state.pat[tr][i]);
     }
-    function makeFill() {
+    function fillPattern() {
         var f = clone(state.pat);
-        var base = state.pat.snare.slice();
         for (var i = 8; i < 16; i++) { f.snare[i] = (i % 2 === 0 || Math.random() > 0.5) ? 1 : 0; }
         f.kick[12] = 1;
         if (Math.random() > 0.5) f.hat[14] = 1;
         f.perc[15] = 1;
-        state.fill = f;
+        f.tom[13] = 2;
+        f.tom[15] = 2;
+        return f;
+    }
+    function makeFill() {
+        state.fill = fillPattern();
         $('beatFillState').textContent = 'فل في آخر بار';
+    }
+    /* one tap: a groove that holds together, denser or lighter by the density setting */
+    function generate() {
+        var d = state.density || 2;
+        var p = clone(null);
+        p.kick[0] = 2;
+        if (Math.random() < 0.85) p.kick[8] = 2;
+        [3, 6, 10, 11, 14].forEach(function (s) { if (Math.random() < 0.22 * d) p.kick[s] = 1; });
+        p.snare[4] = 2; p.snare[12] = 2;
+        [3, 7, 11, 15].forEach(function (s) { if (Math.random() < 0.16 * d) p.snare[s] = 1; });
+        var every = d >= 3 ? 1 : 2;
+        for (var i = 0; i < 16; i += every) p.hat[i] = (i % 4 === 0 ? 2 : 1);
+        if (Math.random() < 0.5) p.hat[14] = 2;
+        [2, 6, 10, 14].forEach(function (s) { if (Math.random() < 0.28 * d) p.perc[s] = 1; });
+        if (d >= 2 && Math.random() < 0.6) p.clap[12] = 2;
+        if (d >= 2) { p.shaker[3] = 1; p.shaker[11] = 1; p.shaker[7] = 1; }
+        state.pat = p;
+        state.fill = fillPattern();
+        sync();
+        $('beatFillState').textContent = 'إيقاع جديد · فل في آخر بار';
     }
     function clearFill() { state.fill = null; $('beatFillState').textContent = ''; }
 
@@ -1080,9 +1188,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             });
         });
         $('beatClear').addEventListener('click', function () {
-            state.pat = { kick: blank(), snare: blank(), hat: blank(), perc: blank() };
+            state.pat = clone(null);
             clearFill(); sync();
         });
+        if ($('beatGen')) $('beatGen').addEventListener('click', generate);
+        if ($('beatDensity')) $('beatDensity').addEventListener('change', function () { state.density = +this.value; });
     }
     function getState() {
         return {
@@ -1139,14 +1249,40 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         o.connect(g); g.connect(dest);
         o.start(t); o.stop(t + dur + 0.05);
     }
-    function lead(c, dest, t, dur, midi, gain) {
-        var o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
-        o.type = 'triangle'; o.frequency.value = freq(midi);
-        o2.type = 'sine'; o2.frequency.value = freq(midi) * 2;
-        f.type = 'lowpass'; f.frequency.value = 3600;
-        env(g, t, 0.008, Math.max(0.12, dur * 0.9), gain);
-        o.connect(f); o2.connect(f); f.connect(g); g.connect(dest);
-        o.start(t); o2.start(t); o.stop(t + dur + 0.1); o2.stop(t + dur + 0.1);
+    var INSTS = { piano: 'بيانو', ney: 'ناي', guitar: 'جيتار' };
+    function lead(c, dest, t, dur, midi, gain, inst) {
+        var g = c.createGain(), f = c.createBiquadFilter();
+        f.type = 'lowpass';
+        if (inst === 'guitar') {
+            var og = c.createOscillator();
+            og.type = 'sawtooth'; og.frequency.value = freq(midi);
+            f.frequency.value = 2100; f.Q.value = 2.2;
+            env(g, t, 0.004, Math.max(0.15, dur * 0.7), gain * 1.15);
+            og.connect(f); f.connect(g); g.connect(dest);
+            og.start(t); og.stop(t + dur + 0.1);
+        } else if (inst === 'ney') {
+            var on = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain();
+            on.type = 'sine'; on.frequency.value = freq(midi);
+            lfo.frequency.value = 5; lg.gain.value = freq(midi) * 0.006;
+            lfo.connect(lg); lg.connect(on.frequency);
+            f.frequency.value = 3200;
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(gain * 1.35, t + 0.07);
+            g.gain.setValueAtTime(gain * 1.35, t + Math.max(0.1, dur - 0.12));
+            g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+            on.connect(f); f.connect(g); g.connect(dest);
+            on.start(t); lfo.start(t);
+            on.stop(t + dur + 0.1); lfo.stop(t + dur + 0.1);
+        } else {
+            var o = c.createOscillator(), o2 = c.createOscillator();
+            o.type = 'triangle'; o.frequency.value = freq(midi);
+            o2.type = 'sine'; o2.frequency.value = freq(midi) * 2;
+            f.frequency.value = 4200;
+            env(g, t, 0.005, Math.max(0.2, dur * 1.1), gain);
+            o.connect(f); o2.connect(f); f.connect(g); g.connect(dest);
+            o.start(t); o2.start(t);
+            o.stop(t + dur + 0.3); o2.stop(t + dur + 0.3);
+        }
     }
     function lead2(c, dest, t, dur, midi, gain) {
         var o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
@@ -1238,7 +1374,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function newSong(mood, root) {
         var m = MOODS[mood];
-        var s = { mood: mood, root: root, mode: m.mode, bpm: 88, voicing: 'triad', counter: true, bars: [] };
+        var s = { mood: mood, root: root, mode: m.mode, bpm: 88, voicing: 'triad', counter: true, inst: 'piano', bars: [] };
         s.bars = m.prog.map(function (p, i) {
             var mel = makeMelody(root, m.mode, p[0], p[1], i);
             return { deg: p[0], qual: p[1], melody: mel, line2: makeCounter(root, m.mode, p[0], p[1], i, mel) };
@@ -1250,6 +1386,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         var beat = 60 / song.bpm, bar = beat * 4, step = beat / 4;
         var t0 = c.currentTime + 0.12;
         var voicing = song.voicing || 'triad';
+        var inst = song.inst || 'piano';
         var useCounter = song.counter !== false;
         song.bars.forEach(function (b, bi) {
             var start = t0 + bi * bar;
@@ -1273,7 +1410,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
                 if (b.melody[i] == null) continue;
                 var next = 16;
                 for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
-                lead(c, dest, start + i * step, (next - i) * step * 0.95, b.melody[i], 0.16);
+                lead(c, dest, start + i * step, (next - i) * step * 0.95, b.melody[i], 0.16, inst);
             }
             /* second line */
             if (useCounter && b.line2) {
@@ -1297,7 +1434,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     window.SongEngine = {
         ctx: ctx, schedule: schedule, render: render, newSong: newSong, chordName: chordName,
-        MOODS: MOODS, NAMES: NAMES, VOICINGS: VOICINGS, tones: tones,
+        MOODS: MOODS, NAMES: NAMES, VOICINGS: VOICINGS, INSTS: INSTS, tones: tones,
         makeMelody: makeMelody, makeCounter: makeCounter, freq: freq
     };
 })();
@@ -1444,6 +1581,15 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             b.addEventListener('click', function () {
                 song.voicing = b.getAttribute('data-voicing');
                 Array.prototype.forEach.call(document.querySelectorAll('[data-voicing]'), function (x) { x.classList.remove('on'); });
+                b.classList.add('on');
+                drawBars();
+                if (playing) restart();
+            });
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-inst]'), function (b) {
+            b.addEventListener('click', function () {
+                song.inst = b.getAttribute('data-inst');
+                Array.prototype.forEach.call(document.querySelectorAll('[data-inst]'), function (x) { x.classList.remove('on'); });
                 b.classList.add('on');
                 drawBars();
                 if (playing) restart();
