@@ -404,6 +404,9 @@ function fmt(t){ if(!isFinite(t)||t<0) t=0; var m=Math.floor(t/60), s=t-m*60; re
 function fmtShort(t){ var m=Math.floor(t/60), s=Math.round(t-m*60); return m+':'+(s<10?'0':'')+s; }
 function bytes(n){ if(n<1024) return n+' بايت'; if(n<1048576) return (n/1024).toFixed(0)+' ك.ب'; return (n/1048576).toFixed(1)+' م.ب'; }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+var AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+function arDigits(n){ return String(n).replace(/[0-9]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.charAt(+d); }); }
+function arDay(d){ return arDigits(d.getDate())+' '+AR_MONTHS[d.getMonth()]+' '+arDigits(d.getFullYear()); }
 
 /* ---------- storage (IndexedDB) ---------- */
 var DB_NAME='voicelib', DB_VER=1, dbp=null;
@@ -1005,7 +1008,7 @@ $('btnCloseEd').addEventListener('click', closeEditor);
 $('nameDlg').addEventListener('close', function(){
   if($('nameDlg').returnValue !== 'ok'){ pendingSave=null; return; }
   var name = ($('voiceName').value||'').trim();
-  if(!name){ name = 'صوت ' + new Date().toLocaleDateString('ar-EG'); }
+  if(!name){ name = 'صوت ' + arDay(new Date()); }
   var note = ($('voiceNote').value||'').trim();
   if(pendingSave === 'rename' && ed.id){
     getVoice(ed.id).then(function(v){ if(v){ v.name=name; v.note=note; return putVoice(v); } }).then(function(){ toast('اتحدّث'); ed.id=null; render(); });
@@ -2380,7 +2383,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function current() {
         return {
-            name: ($('prjName').value || '').trim() || ('مشروع ' + new Date().toLocaleDateString('ar-EG')),
+            name: ($('prjName').value || '').trim() || ('مشروع ' + arDay(new Date())),
             beat: (window.BeatUI && BeatUI.getState) ? BeatUI.getState() : null,
             song: (window.ChordUI && ChordUI.getSong) ? ChordUI.getSong() : null
         };
