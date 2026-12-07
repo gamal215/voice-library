@@ -1393,7 +1393,9 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         });
         if (voicing === 'seventh') {
             var j6 = i0 + 6;
-            out.push(sc[j6 % 7] + 12 * Math.floor(j6 / 7) - base);
+            var sev = sc[j6 % 7] + 12 * Math.floor(j6 / 7) - base;
+            /* minor chord + major seventh is a jazz cluster that sits wrong in a maqam: keep the triad there */
+            if (!(out[1] - out[0] === 3 && sev === 11)) out.push(sev);
         }
         return out;
     }
