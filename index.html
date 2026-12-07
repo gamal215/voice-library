@@ -287,6 +287,7 @@ body{padding-bottom:84px}
     <div class="actions" style="margin:12px 0 4px">
       <button class="btn primary" id="chordPlay" type="button">▶ شغّل</button>
       <button class="btn" id="chordExport" type="button">⤓ صدّر WAV</button>
+      <button class="btn" id="chordMidi" type="button">⤓ MIDI</button>
     </div>
     <div id="bars"></div>
     <p class="label" id="chordState" style="margin-top:10px"></p>
@@ -1425,6 +1426,65 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         return t0 + song.bars.length * bar;
     }
 
+    /* ---- MIDI out: the tune as a file any studio app can open ---- */
+    function vlq(n) {
+        var b = [n & 0x7f];
+        n = Math.floor(n / 128);
+        while (n > 0) { b.unshift((n & 0x7f) | 0x80); n = Math.floor(n / 128); }
+        return b;
+    }
+    function chunk(id, data) {
+        return id.concat([(data.length >> 24) & 255, (data.length >> 16) & 255, (data.length >> 8) & 255, data.length & 255], data);
+    }
+    function toMidi(song) {
+        var ppq = 480;
+        var beatSec = 60 / song.bpm, barSec = beatSec * 4, stepSec = beatSec / 4;
+        var evs = [];
+        function note(ch, midi, tSec, durSec, vel) {
+            var on = Math.round(tSec / beatSec * ppq);
+            var off = on + Math.max(1, Math.round(durSec / beatSec * ppq));
+            evs.push({ t: on, d: [0x90 | ch, midi & 127, vel], o: 0 });
+            evs.push({ t: off, d: [0x80 | ch, midi & 127, 0], o: 1 });
+        }
+        var voicing = song.voicing || 'triad';
+        song.bars.forEach(function (b, bi) {
+            var t0 = bi * barSec;
+            var rootMidi = 52 + song.root + b.deg;
+            tones(b.qual, voicing).forEach(function (iv) { note(2, rootMidi + iv, t0, barSec * 0.96, 68); });
+            var nextRoot = 52 + song.root + song.bars[(bi + 1) % song.bars.length].deg - 12;
+            note(3, rootMidi - 12, t0, beatSec * 0.9, 92);
+            note(3, rootMidi - 5, t0 + beatSec * 1.5, beatSec * 0.45, 58);
+            note(3, rootMidi - 12, t0 + beatSec * 2, beatSec * 0.9, 82);
+            note(3, nextRoot - 1, t0 + beatSec * 3.5, beatSec * 0.4, 62);
+            for (var i = 0; i < 16; i++) {
+                if (b.melody[i] != null) {
+                    var n2 = 16;
+                    for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { n2 = j; break; } }
+                    note(0, b.melody[i], t0 + i * stepSec, (n2 - i) * stepSec * 0.95, 96);
+                }
+                if (song.counter !== false && b.line2 && b.line2[i] != null) {
+                    var n3 = 16;
+                    for (var k = i + 1; k < 16; k++) { if (b.line2[k] != null) { n3 = k; break; } }
+                    note(1, b.line2[i], t0 + i * stepSec, (n3 - i) * stepSec * 0.95, 70);
+                }
+            }
+        });
+        evs.sort(function (a, b) { return a.t - b.t || a.o - b.o; });
+        var track = [], last = 0;
+        evs.forEach(function (e) {
+            track = track.concat(vlq(e.t - last), e.d);
+            last = e.t;
+        });
+        track = track.concat([0x00, 0xff, 0x2f, 0x00]);
+        var mpqn = Math.round(60000000 / song.bpm);
+        var meta = [0x00, 0xff, 0x51, 0x03, (mpqn >> 16) & 255, (mpqn >> 8) & 255, mpqn & 255, 0x00, 0xff, 0x2f, 0x00];
+        var header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, (ppq >> 8) & 255, ppq & 255];
+        var bytes = header
+            .concat(chunk([0x4d, 0x54, 0x72, 0x6b], meta))
+            .concat(chunk([0x4d, 0x54, 0x72, 0x6b], track));
+        return new Blob([new Uint8Array(bytes)], { type: 'audio/midi' });
+    }
+
     function render(song) {
         var beat = 60 / song.bpm, dur = song.bars.length * beat * 4 + 1.2;
         var oc = new OfflineAudioContext(2, Math.ceil(dur * 44100), 44100);
@@ -1434,7 +1494,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     window.SongEngine = {
         ctx: ctx, schedule: schedule, render: render, newSong: newSong, chordName: chordName,
-        MOODS: MOODS, NAMES: NAMES, VOICINGS: VOICINGS, INSTS: INSTS, tones: tones,
+        MOODS: MOODS, NAMES: NAMES, VOICINGS: VOICINGS, INSTS: INSTS, tones: tones, toMidi: toMidi,
         makeMelody: makeMelody, makeCounter: makeCounter, freq: freq
     };
 })();
@@ -1543,6 +1603,19 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             } else { dl(blob, name, st, was); }
         }).catch(function () { st.textContent = 'التصدير فشل'; });
     }
+    function exportMidi() {
+        var st = $('chordState');
+        var name = 'tune-' + SongEngine.NAMES[song.root] + '-' + song.bpm + '.mid';
+        var blob = SongEngine.toMidi(song);
+        var file = new File([blob], name, { type: 'audio/midi' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            navigator.share({ files: [file], title: name }).then(function () {
+                st.textContent = 'اتحمّل: ' + name;
+            }).catch(function () { dl(blob, name, st); });
+        } else {
+            dl(blob, name, st);
+        }
+    }
     function dl(blob, name, st, was) {
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
@@ -1616,6 +1689,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         });
         $('chordPlay').addEventListener('click', function () { playing ? stop() : start(); });
         $('chordExport').addEventListener('click', exportWav);
+        if ($('chordMidi')) $('chordMidi').addEventListener('click', exportMidi);
     }
     window.ChordUI = {
         init: init, stop: stop,
