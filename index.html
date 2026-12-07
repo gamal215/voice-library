@@ -2260,6 +2260,31 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         });
     }
 
+    /* the working piece survives closing the page, even if it was never saved as a project */
+    var DRAFT = 'studio-draft-v1';
+    function snapshot() {
+        try {
+            var beat = (window.BeatUI && BeatUI.getState) ? BeatUI.getState() : null;
+            var song = (window.ChordUI && ChordUI.getSong) ? ChordUI.getSong() : null;
+            if (!beat && !song) return;
+            localStorage.setItem(DRAFT, JSON.stringify({
+                at: Date.now(), beat: beat, song: song,
+                name: ($('prjName') ? $('prjName').value : '')
+            }));
+        } catch (e) { }
+    }
+    function restore() {
+        try {
+            var raw = localStorage.getItem(DRAFT);
+            if (!raw) return false;
+            var d = JSON.parse(raw);
+            if (d.beat && window.BeatUI && BeatUI.setState) BeatUI.setState(d.beat);
+            if (d.song && window.ChordUI && ChordUI.setSong) ChordUI.setSong(d.song);
+            if (d.name && $('prjName')) $('prjName').value = d.name;
+            return true;
+        } catch (e) { return false; }
+    }
+
     function init() {
         $('prjSave').addEventListener('click', save);
         Array.prototype.forEach.call(document.querySelectorAll('[data-rep]'), function (b) {
@@ -2270,6 +2295,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
                 $('prjState').textContent = repeats === 1 ? 'التصدير مرة واحدة' : 'التصدير ' + repeats + ' مرات';
             });
         });
+        if (restore()) {
+            $('prjState').textContent = 'رجّعت شغلك اللي كان مفتوح';
+        }
+        setInterval(snapshot, 4000);
+        window.addEventListener('pagehide', snapshot);
         if ($('prjUnify')) $('prjUnify').addEventListener('click', function () {
             unify = !unify;
             this.classList.toggle('on', unify);
