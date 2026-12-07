@@ -124,6 +124,9 @@ body{padding-bottom:84px}
 .lyline{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .lytxt{font-size:15px;line-height:1.5}
 #lyLines .label{margin-top:12px}
+/* projects */
+.prjcard{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+.prjcard strong{font-size:16px}
 
 </style>
 </head>
@@ -294,6 +297,24 @@ body{padding-bottom:84px}
     <p class="label" id="lyState" style="margin-top:8px"></p>
     <div id="lyLines" style="margin-top:14px"></div>
     <p class="note">المقاطع تقديرية من غير تشكيل. لو حطيت سطر مرجعي وزنه مضبوط، الأداة تقارن إيقاع سطرك بيه وتقولك مطابق ولا لأ. القافية بتتجمّع لوحدها.</p>
+  </div>
+</div>
+<div id="tab-project" class="hidden">
+  <div class="card">
+    <div class="spread">
+      <strong>المشروع</strong>
+      <span class="label" id="prjCount">—</span>
+    </div>
+    <p class="note" style="margin-top:8px">المشروع بيحفظ الإيقاع والكوردات واللحن مع بعض باسم واحد. تفتحه بعدين تلاقيه زي ما سيبته، وتكمّل عليه.</p>
+    <div class="brow" style="margin-top:10px">
+      <span class="blab">الاسم</span>
+      <span class="bctl"><input type="text" id="prjName" placeholder="اسم المشروع" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit"></span>
+    </div>
+    <div class="actions" style="margin:10px 0 0">
+      <button class="btn primary" id="prjSave" type="button">احفظ المشروع</button>
+    </div>
+    <p class="label" id="prjState" style="margin-top:8px"></p>
+    <div id="prjList" style="margin-top:12px"></div>
   </div>
 </div>
 <nav class="tabs" id="tabs"></nav>
@@ -1062,7 +1083,27 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             clearFill(); sync();
         });
     }
-    window.BeatUI = { init: init, stop: stop };
+    function getState() {
+        return {
+            bpm: state.bpm, swing: state.swing, bars: state.bars,
+            pat: clone(state.pat),
+            fill: state.fill ? clone(state.fill) : null
+        };
+    }
+    function setState(o) {
+        if (!o) return;
+        state.bpm = o.bpm || 92;
+        state.swing = o.swing || 0;
+        state.bars = o.bars || 2;
+        state.pat = o.pat ? clone(o.pat) : clone(PRESETS.maqsum.pat);
+        state.fill = o.fill ? clone(o.fill) : null;
+        if ($('beatBpm')) { $('beatBpm').value = state.bpm; $('beatBpmOut').textContent = state.bpm; }
+        if ($('beatSwing')) { $('beatSwing').value = Math.round(state.swing * 100); $('beatSwingOut').textContent = Math.round(state.swing * 100) + '%'; }
+        if ($('beatBars')) $('beatBars').value = String(state.bars);
+        sync();
+        if ($('beatFillState')) $('beatFillState').textContent = state.fill ? 'فيه فل' : '';
+    }
+    window.BeatUI = { init: init, stop: stop, getState: getState, setState: setState };
 })();
 /* Chords + melody + counter-line: generative, synthesised, offline-renderable. */
 (function () {
@@ -1668,9 +1709,152 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
     window.LyricUI = { init: init, stop: function () { } };
 })();
+/* Projects: keep the whole piece (beat + chords + tune) under one name, reopen it later. */
+(function () {
+    'use strict';
+    var $ = function (id) { return document.getElementById(id); };
+    var dbp = null;
+
+    function db() {
+        if (dbp) return dbp;
+        dbp = new Promise(function (res, rej) {
+            var r = indexedDB.open('projectlib', 1);
+            r.onupgradeneeded = function () {
+                var d = r.result;
+                if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
+            };
+            r.onsuccess = function () { res(r.result); };
+            r.onerror = function () { rej(r.error); };
+        });
+        return dbp;
+    }
+    function store(mode) { return db().then(function (d) { return d.transaction('projects', mode).objectStore('projects'); }); }
+    function all() {
+        return store('readonly').then(function (s) {
+            return new Promise(function (res, rej) {
+                var q = s.getAll();
+                q.onsuccess = function () { res(q.result || []); };
+                q.onerror = function () { rej(q.error); };
+            });
+        });
+    }
+    function put(o) {
+        return store('readwrite').then(function (s) {
+            return new Promise(function (res, rej) {
+                var q = s.put(o);
+                q.onsuccess = function () { res(o); };
+                q.onerror = function () { rej(q.error); };
+            });
+        });
+    }
+    function del(id) {
+        return store('readwrite').then(function (s) {
+            return new Promise(function (res, rej) {
+                var q = s.delete(id);
+                q.onsuccess = function () { res(true); };
+                q.onerror = function () { rej(q.error); };
+            });
+        });
+    }
+
+    function uid() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+    function describe(p) {
+        var bits = [];
+        if (p.song && window.SongEngine) {
+            bits.push(SongEngine.NAMES[p.song.root] + (p.song.mode === 'm' ? 'm' : '') + ' · ' + p.song.bars.length + ' بار');
+        }
+        if (p.beat) bits.push(p.beat.bpm + ' نبضة · ' + p.beat.bars + ' بار إيقاع');
+        return bits.join(' · ');
+    }
+
+    function stamp(t) {
+        try {
+            var d = new Date(t);
+            return d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        } catch (e) { return ''; }
+    }
+
+    function draw(list) {
+        var wrap = $('prjList');
+        wrap.innerHTML = '';
+        $('prjCount').textContent = list.length ? list.length + ' مشروع' : 'مفيش مشاريع';
+        list.sort(function (a, b) { return b.at - a.at; }).forEach(function (p) {
+            var card = document.createElement('div');
+            card.className = 'prjcard';
+            var head = document.createElement('div');
+            head.className = 'spread';
+            var nm = document.createElement('strong');
+            nm.textContent = p.name;
+            var when = document.createElement('span');
+            when.className = 'label';
+            when.textContent = stamp(p.at);
+            head.appendChild(nm); head.appendChild(when);
+            card.appendChild(head);
+            var sub = document.createElement('p');
+            sub.className = 'label';
+            sub.style.margin = '4px 0 0';
+            sub.textContent = describe(p);
+            card.appendChild(sub);
+            var tools = document.createElement('div');
+            tools.className = 'barcard-tools';
+            var open = document.createElement('button');
+            open.type = 'button'; open.className = 'chip'; open.textContent = 'افتحه';
+            open.addEventListener('click', function () {
+                if (window.BeatUI && p.beat) BeatUI.setState(p.beat);
+                if (window.ChordUI && p.song) ChordUI.setSong(p.song);
+                $('prjState').textContent = 'اتفتح: ' + p.name;
+                $('prjName').value = p.name;
+                if (window.LyricUI && LyricUI.stop) LyricUI.stop();
+            });
+            var rm = document.createElement('button');
+            rm.type = 'button'; rm.className = 'chip'; rm.textContent = 'حذف';
+            rm.addEventListener('click', function () {
+                del(p.id).then(function () {
+                    $('prjState').textContent = 'اتحذف: ' + p.name;
+                    refresh();
+                });
+            });
+            tools.appendChild(open); tools.appendChild(rm);
+            card.appendChild(tools);
+            wrap.appendChild(card);
+        });
+    }
+
+    function refresh() {
+        all().then(draw).catch(function () {
+            $('prjCount').textContent = 'التخزين مش متاح';
+        });
+    }
+
+    function save() {
+        var name = ($('prjName').value || '').trim();
+        var beat = (window.BeatUI && BeatUI.getState) ? BeatUI.getState() : null;
+        var song = (window.ChordUI && ChordUI.getSong) ? ChordUI.getSong() : null;
+        if (!name) {
+            name = 'مشروع ' + new Date().toLocaleDateString('ar-EG');
+        }
+        var rec = { id: uid(), name: name, at: Date.now(), beat: beat, song: song };
+        $('prjState').textContent = 'بحفظ…';
+        put(rec).then(function () {
+            $('prjState').textContent = 'اتحفظ: ' + name;
+            $('prjName').value = name;
+            refresh();
+        }).catch(function () {
+            $('prjState').textContent = 'الحفظ فشل';
+        });
+    }
+
+    function init() {
+        $('prjSave').addEventListener('click', save);
+        refresh();
+    }
+
+    window.ProjectUI = { init: init, refresh: refresh, save: save };
+})();
 
 (function(){
-  var LABELS={voices:'الأصوات',beat:'الإيقاع',chord:'اللحن',lyrics:'الكلمات'};
+  var LABELS={voices:'الأصوات',beat:'الإيقاع',chord:'اللحن',lyrics:'الكلمات',project:'المشروع'};
   var nav=document.getElementById('tabs');
   var names=Object.keys(LABELS).filter(function(k){ return !!document.getElementById('tab-'+k); });
   var btns=[];
@@ -1685,6 +1869,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     if(name!=='beat' && window.BeatUI) BeatUI.stop();
     if(name!=='chord' && window.ChordUI) ChordUI.stop();
     if(name!=='lyrics' && window.LyricUI) LyricUI.stop();
+    if(name!=='project' && window.ProjectUI && ProjectUI.stop) ProjectUI.stop();
     window.scrollTo(0,0);
   }
   btns.forEach(function(b){ b.addEventListener('click',function(){ show(b.getAttribute('data-tab')); }); });
@@ -1693,6 +1878,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 if(window.BeatUI) BeatUI.init();
 if(window.ChordUI) ChordUI.init();
 if(window.LyricUI) LyricUI.init();
+if(window.ProjectUI) ProjectUI.init();
 </script>
 </body>
 </html>
