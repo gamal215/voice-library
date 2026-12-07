@@ -140,6 +140,13 @@ body{padding-bottom:112px}
 .prjcard{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
 .prjcard strong{font-size:16px}
 
+
+/* sing tab */
+.st.ok{color:#3d6f63;font-weight:600}
+.st.bad{color:#a3232e;font-weight:600}
+.st.rec{color:#73a89a;font-weight:600}
+#singRows .brow{gap:10px;margin:10px 0}
+select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -209,6 +216,57 @@ body{padding-bottom:112px}
 
   <p class="note" id="hint">التسجيل بيتم من مايك التليفون، والملفات بتتحفظ جوّه المتصفح على جهازك. لو قفلت الصفحة تفتح تاني وتلاقيها <span style="white-space:nowrap">زي ما هي</span>.</p>
 </div>
+
+<div id="tab-sing" class="hidden">
+  <div class="card">
+    <div class="spread">
+      <strong>١. سجّل حروفك مرة واحدة</strong>
+      <span class="label" id="singCount">—</span>
+    </div>
+    <p class="note">دوس «سجّل» وقدّامك ٣ ثواني تقول الصوت المكتوب. التسجيل بيتخزن على تليفونك، ومش بيطلع منه أبداً.
+    لو واحدة طلعت واطية أو عالية، سجّلها لوحدها تاني — مش لازم تعيد الكل.</p>
+    <div id="singRows"></div>
+  </div>
+
+  <div class="card">
+    <div class="spread">
+      <strong>٢. غنّي اللحن</strong>
+      <span class="label" id="singInfo"></span>
+    </div>
+    <p class="note">اللحن اللي عملته في تاب «اللحن» هو اللي هيتغنى. الحروف بتتبدّل لوحدها على النغمات.</p>
+    <div class="brow" style="margin-top:10px">
+      <span class="blab">الصوت</span>
+      <span class="bctl">
+        <select id="singVoice">
+          <option value="mine">صوتي المسجّل</option>
+          <option value="synth">صوت صناعي (من غير تسجيل)</option>
+        </select>
+      </span>
+    </div>
+    <div class="brow hidden" id="singVowelWrap">
+      <span class="blab">الحرف</span>
+      <span class="bctl">
+        <select id="singVowel">
+          <option value="a">آ</option>
+          <option value="i">إي</option>
+          <option value="u">أو</option>
+          <option value="e">إيه</option>
+          <option value="o">أُو</option>
+        </select>
+      </span>
+    </div>
+    <div class="chips" style="margin-top:12px">
+      <button class="chip on" type="button" id="singLegato">وصّل النغمات</button>
+      <button class="chip on" type="button" id="singVib">فبراتو</button>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button class="btn primary" type="button" id="singPlay">▶ غنّي</button>
+      <button class="btn" type="button" id="singExport">⤓ صدّر غنا WAV</button>
+    </div>
+    <p class="label" id="singState" style="margin-top:10px"></p>
+  </div>
+</div>
+
 <div id="tab-beat" class="hidden">
   <div class="card">
     <div class="spread">
@@ -2516,8 +2574,395 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     window.ProjectUI = { init: init, refresh: refresh, save: save, mix: mix, renderPiece: renderPiece };
 })();
 
+/* الغنا: بيغنّي لحنك بصوتك المسجّل، أو بصوت صناعي من غير تسجيل. */
+(function () {
+    'use strict';
+    var $ = function (id) { return document.getElementById(id); };
+    var SR = 44100;
+    var VOW = [
+        { k: 'a', t: 'آ', h: 'افتح بقك وقول: آاااااا' },
+        { k: 'i', t: 'إي', h: 'قول: إيييييييي' },
+        { k: 'u', t: 'أو', h: 'قول: أوووووووو' },
+        { k: 'e', t: 'إيه', h: 'قول: إيهhhhh (إيه طويلة)' },
+        { k: 'o', t: 'أُو', h: 'قول: أوووه (زي النون في نور)' },
+        { k: 'ma', t: 'ما', h: 'قول: ماااااااا' },
+        { k: 'na', t: 'نا', h: 'قول: ناااااااا' }
+    ];
+    var FMT = { a: [700, 1220, 2600], i: [300, 2300, 3000], u: [350, 700, 2500], e: [500, 1800, 2500], o: [450, 800, 2830] };
+
+    var store = {};        // k -> {data:Float32Array, sr, f0, peak, rms}
+    var DB = null;
+    var rec = { mr: null, stream: null, chunks: [], key: null, ana: null, raf: 0 };
+    var liveCtx = null;
+    var playing = null;
+    var opts = { legato: true, vib: true, voice: 'mine', vowel: 'a' };
+
+    function lc() { if (!liveCtx) liveCtx = new (window.AudioContext || window.webkitAudioContext)(); if (liveCtx.state === 'suspended') liveCtx.resume(); return liveCtx; }
+
+    /* ---- التخزين على الجهاز ---- */
+    function db() {
+        return new Promise(function (res, rej) {
+            if (DB) return res(DB);
+            var r = indexedDB.open('voicelib-sing', 1);
+            r.onupgradeneeded = function () { r.result.createObjectStore('samples'); };
+            r.onsuccess = function () { DB = r.result; res(DB); };
+            r.onerror = function () { rej(r.error); };
+        });
+    }
+    function save(key, val) {
+        return db().then(function (d) {
+            return new Promise(function (res, rej) {
+                var tx = d.transaction('samples', 'readwrite');
+                tx.objectStore('samples').put(val, key);
+                tx.oncomplete = function () { res(true); };
+                tx.onerror = function () { rej(tx.error); };
+            });
+        });
+    }
+    function loadAll() {
+        return db().then(function (d) {
+            return new Promise(function (res, rej) {
+                var tx = d.transaction('samples', 'readonly');
+                var s = tx.objectStore('samples');
+                var out = {};
+                var cur = s.openCursor();
+                cur.onsuccess = function () {
+                    var c = cur.result;
+                    if (c) { out[c.key] = c.value; c.continue(); }
+                    else res(out);
+                };
+                cur.onerror = function () { rej(cur.error); };
+            });
+        });
+    }
+
+    /* ---- تحليل التسجيل: النغمة الأساسية، والتريم، والتقييم ---- */
+    function trim(d, sr) {
+        var pk = 0, i;
+        for (i = 0; i < d.length; i++) { var a = Math.abs(d[i]); if (a > pk) pk = a; }
+        if (pk < 0.002) return null;
+        var th = pk * 0.06, s = 0, e = d.length - 1;
+        while (s < d.length && Math.abs(d[s]) < th) s++;
+        while (e > s && Math.abs(d[e]) < th) e--;
+        s = Math.max(0, s - Math.floor(sr * 0.02));
+        e = Math.min(d.length - 1, e + Math.floor(sr * 0.03));
+        var out = d.slice(s, e + 1);
+        var rms = 0;
+        for (i = 0; i < out.length; i++) rms += out[i] * out[i];
+        rms = Math.sqrt(rms / Math.max(1, out.length));
+        return { data: out, peak: pk, rms: rms };
+    }
+    function pitchOf(d, sr) {
+        var mid = Math.floor(d.length / 2), n = Math.min(Math.floor(sr * 0.4), Math.floor(d.length / 2));
+        var a = d.subarray(Math.max(0, mid - n / 2), Math.max(1, mid + n / 2));
+        var lo = Math.floor(sr / 500), hi = Math.floor(sr / 70), best = -1, bestLag = 0;
+        for (var lag = lo; lag <= hi; lag++) {
+            var s = 0, e = 0;
+            for (var i = 0; i + lag < a.length; i++) { s += a[i] * a[i + lag]; e += a[i] * a[i]; }
+            var v = e > 0 ? s / e : 0;
+            if (v > best) { best = v; bestLag = lag; }
+        }
+        if (best < 0.3 || !bestLag) return 0;
+        return sr / bestLag;
+    }
+
+    /* ---- التسجيل ---- */
+    function meter(ana, bar) {
+        var buf = new Float32Array(ana.fftSize);
+        function tick() {
+            if (!rec.mr) { bar.style.width = '0%'; return; }
+            ana.getFloatTimeDomainData(buf);
+            var pk = 0;
+            for (var i = 0; i < buf.length; i++) { var v = Math.abs(buf[i]); if (v > pk) pk = v; }
+            bar.style.width = Math.min(100, Math.round(pk * 120)) + '%';
+            bar.style.background = pk > 0.97 ? '#ed313e' : (pk < 0.05 ? '#c0bebf' : '#73a89a');
+            rec.raf = requestAnimationFrame(tick);
+        }
+        tick();
+    }
+    function startRec(key) {
+        if (rec.mr) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+            say('المتصفح ده مش بيسمح بالتسجيل. افتح الصفحة في كروم أو سفاري.');
+            return;
+        }
+        rec.key = key; rec.chunks = [];
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } })
+            .then(function (stream) {
+                rec.stream = stream;
+                var c = lc();
+                var src = c.createMediaStreamSource(stream);
+                var ana = c.createAnalyser(); ana.fftSize = 1024; src.connect(ana);
+                rec.ana = ana;
+                var row = document.querySelector('[data-sing="' + key + '"]');
+                var bar = row ? row.querySelector('.meter > i') : null;
+                if (bar) meter(ana, bar);
+                var mr = new MediaRecorder(stream);
+                rec.mr = mr;
+                mr.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };
+                mr.onstop = function () { finishRec(key); };
+                mr.start();
+                setRowState(key, 'بسجّل…', 'rec');
+                clearTimeout(rec.timer);
+                rec.timer = setTimeout(function () { if (rec.mr === mr) stopRec(); }, 3200);
+            })
+            .catch(function () { say('مش عارف أوصل للمايك. اسمح للمتصفح بالمايك وحاول تاني.'); setRowState(key, '', ''); });
+    }
+    function stopRec() {
+        if (!rec.mr) return;
+        try { rec.mr.stop(); } catch (e) { }
+        if (rec.stream) { rec.stream.getTracks().forEach(function (t) { t.stop(); }); rec.stream = null; }
+        cancelAnimationFrame(rec.raf);
+        rec.mr = null;
+    }
+    function finishRec(key) {
+        var blob = new Blob(rec.chunks, { type: rec.chunks[0] ? rec.chunks[0].type : 'audio/webm' });
+        var c = lc();
+        blob.arrayBuffer().then(function (ab) {
+            return c.decodeAudioData(ab);
+        }).then(function (buf) {
+            var d = buf.getChannelData(0);
+            var tr = trim(d, buf.sampleRate);
+            if (!tr) { setRowState(key, 'مفيش صوت — جرّب تاني', 'bad'); return; }
+            var f0 = pitchOf(tr.data, buf.sampleRate);
+            var s = { data: tr.data, sr: buf.sampleRate, f0: f0 || 0, peak: tr.peak, rms: tr.rms };
+            store[key] = s;
+            return save(key, s).then(function () {
+                var v = verdict(s);
+                setRowState(key, v.txt, v.cls);
+                refreshCount();
+            });
+        }).catch(function () { setRowState(key, 'التسجيل فشل — جرّب تاني', 'bad'); });
+    }
+    function verdict(s) {
+        if (s.peak > 0.97) return { txt: 'عالي قوي — ابعد شوية عن المايك', cls: 'bad' };
+        if (s.rms < 0.012) return { txt: 'واطي — قرّب الموبايل من بقك', cls: 'bad' };
+        if (!s.f0) return { txt: 'مسجّل، بس مش لاقي نغمة واضحة — جرّب تمد الصوت أكتر', cls: 'bad' };
+        return { txt: 'تمام · ' + Math.round(s.f0) + ' هرتز', cls: 'ok' };
+    }
+
+    /* ---- الغنا ---- */
+    function bufOf(oc, s) {
+        var b = oc.createBuffer(1, s.data.length, s.sr);
+        b.getChannelData(0).set(s.data);
+        return b;
+    }
+    function singNote(oc, dest, t, dur, midi, s, prevRate) {
+        var f = 440 * Math.pow(2, (midi - 69) / 12);
+        var rate = s.f0 ? (f / s.f0) : Math.pow(2, (midi - 60) / 12);
+        var src = oc.createBufferSource();
+        src.buffer = bufOf(oc, s);
+        var len = s.data.length / s.sr;
+        src.loop = true;
+        src.loopStart = Math.max(0.04, len * 0.35);
+        src.loopEnd = Math.max(0.08, len * 0.85);
+        var lp = oc.createBiquadFilter(); lp.type = 'lowpass';
+        lp.frequency.value = Math.max(1400, Math.min(15000, 7200 / Math.pow(rate, 0.55)));
+        var pk = oc.createBiquadFilter(); pk.type = 'peaking';
+        pk.frequency.value = Math.max(300, Math.min(6000, 2400 / rate)); pk.Q.value = 0.9; pk.gain.value = -4;
+        var g = oc.createGain();
+        var pr = src.playbackRate;
+        var from = (opts.legato && prevRate) ? prevRate : rate * 0.93;
+        pr.setValueAtTime(from, t);
+        pr.exponentialRampToValueAtTime(rate, t + ((opts.legato && prevRate) ? 0.07 : 0.1));
+        if (opts.vib) {
+            var lfo = oc.createOscillator(), lg = oc.createGain();
+            lfo.frequency.value = 5.2;
+            lg.gain.setValueAtTime(0, t);
+            lg.gain.linearRampToValueAtTime(rate * 0.013, t + 0.38);
+            lfo.connect(lg); lg.connect(pr);
+            lfo.start(t); lfo.stop(t + dur + 0.25);
+        }
+        var atk = Math.min(0.035, dur * 0.25), rel = Math.min(0.16, dur * 0.5);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.85, t + atk);
+        g.gain.setValueAtTime(0.85, t + Math.max(atk + 0.02, dur - rel));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(lp); lp.connect(pk); pk.connect(g); g.connect(dest);
+        src.start(t); src.stop(t + dur + 0.06);
+        return rate;
+    }
+    function synthNote(oc, dest, t, dur, midi, vowel, prevF) {
+        var f = 440 * Math.pow(2, (midi - 69) / 12);
+        var fm = FMT[vowel] || FMT.a;
+        var o = oc.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(prevF || f * 0.93, t);
+        o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+        if (opts.vib) {
+            var lfo = oc.createOscillator(), lg = oc.createGain();
+            lfo.frequency.value = 5.2;
+            lg.gain.setValueAtTime(0, t);
+            lg.gain.linearRampToValueAtTime(f * 0.009, t + 0.38);
+            lfo.connect(lg); lg.connect(o.frequency);
+            lfo.start(t); lfo.stop(t + dur + 0.25);
+        }
+        var mix = oc.createGain();
+        fm.forEach(function (fr, i) {
+            var b = oc.createBiquadFilter();
+            b.type = 'bandpass';
+            b.frequency.value = fr * Math.pow(f / 220, 0.22);
+            b.Q.value = [9, 11, 13][i];
+            var gg = oc.createGain(); gg.gain.value = [1, 0.45, 0.2][i];
+            o.connect(b); b.connect(gg); gg.connect(mix);
+        });
+        var dir = oc.createGain(); dir.gain.value = 0.07; o.connect(dir); dir.connect(mix);
+        var g = oc.createGain();
+        var atk = Math.min(0.03, dur * 0.2), rel = Math.min(0.15, dur * 0.5);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.9, t + atk);
+        g.gain.setValueAtTime(0.9, t + Math.max(atk + 0.02, dur - rel));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        mix.connect(g); g.connect(dest);
+        o.start(t); o.stop(t + dur + 0.06);
+        return f;
+    }
+
+    function render(song) {
+        var beat = 60 / song.bpm;
+        var dur = song.bars.length * beat * 4 + 1.4;
+        var oc = new OfflineAudioContext(2, Math.ceil(dur * SR), SR);
+        var master = oc.createGain(); master.gain.value = 0.9; master.connect(oc.destination);
+        var step = beat / 4;
+        var useMine = opts.voice === 'mine';
+        var vowelKeys = VOW.filter(function (v) { return v.k === 'a' || v.k === 'i' || v.k === 'u' || v.k === 'e' || v.k === 'o'; }).map(function (v) { return v.k; });
+        song.bars.forEach(function (b, bi) {
+            var t0 = 0.15 + bi * beat * 4;
+            var prev = 0, vi = 0;
+            for (var i = 0; i < 16; i++) {
+                if (b.melody[i] == null) continue;
+                var next = 16;
+                for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
+                var t = t0 + i * step;
+                var d = Math.max(0.14, (next - i) * step * 0.95);
+                if (useMine) {
+                    var key = vowelKeys[vi % vowelKeys.length];
+                    var s = store[key];
+                    if (!s) { s = store.a || store.i || store.u || store.e || store.o; }
+                    if (s) prev = singNote(oc, master, t, d, b.melody[i], s, prev);
+                    vi++;
+                } else {
+                    prev = synthNote(oc, master, t, d, b.melody[i], opts.vowel, prev);
+                }
+            }
+        });
+        return oc.startRendering();
+    }
+
+    /* ---- الواجهة ---- */
+    function say(txt) { var e = $('singState'); if (e) e.textContent = txt || ''; }
+    function setRowState(key, txt, cls) {
+        var row = document.querySelector('[data-sing="' + key + '"]');
+        if (!row) return;
+        var st = row.querySelector('.st');
+        st.textContent = txt || '';
+        st.className = 'label st' + (cls ? ' ' + cls : '');
+    }
+    function refreshCount() {
+        var n = VOW.filter(function (v) { return !!store[v.k]; }).length;
+        var e = $('singCount');
+        if (e) e.textContent = n + ' من ' + VOW.length;
+        var info = $('singInfo');
+        if (info) info.textContent = n ? 'جاهز يغني' : 'لسه محتاج تسجيل';
+    }
+    function buildRows() {
+        var wrap = $('singRows');
+        if (!wrap) return;
+        wrap.innerHTML = '';
+        VOW.forEach(function (v) {
+            var row = document.createElement('div');
+            row.className = 'brow';
+            row.setAttribute('data-sing', v.k);
+            row.style.alignItems = 'center';
+            var lab = document.createElement('span');
+            lab.className = 'blab';
+            lab.style.fontSize = '20px';
+            lab.textContent = v.t;
+            var mid = document.createElement('div');
+            mid.style.flex = '1';
+            var meter = document.createElement('div');
+            meter.className = 'meter';
+            var fill = document.createElement('i');
+            meter.appendChild(fill);
+            var hint = document.createElement('div');
+            hint.className = 'label';
+            hint.textContent = v.h;
+            var st = document.createElement('div');
+            st.className = 'label st';
+            mid.appendChild(meter); mid.appendChild(hint); mid.appendChild(st);
+            var btn = document.createElement('button');
+            btn.className = 'chip';
+            btn.type = 'button';
+            btn.textContent = 'سجّل';
+            btn.addEventListener('click', function () {
+                if (rec.mr) { stopRec(); return; }
+                startRec(v.k);
+            });
+            row.appendChild(lab); row.appendChild(mid); row.appendChild(btn);
+            wrap.appendChild(row);
+            if (store[v.k]) { var vd = verdict(store[v.k]); setRowState(v.k, vd.txt, vd.cls); }
+        });
+    }
+    function melody() {
+        if (window.ChordUI && ChordUI.getSong) return ChordUI.getSong();
+        return null;
+    }
+    function play() {
+        var song = melody();
+        if (!song) { say('اعمل لحن الأول من تاب «اللحن»، وبعدها ارجع هنا.'); return; }
+        if (opts.voice === 'mine' && !Object.keys(store).length) { say('لسه مسجلتش حروف. سجّل «آ» و«إي» و«أو» الأول.'); return; }
+        say('بجهّز الغنا…');
+        render(song).then(function (buf) {
+            if (playing) { try { playing.stop(); } catch (e) { } }
+            var c = lc();
+            var src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+            src.start(); playing = src;
+            say('بيغني · ' + Math.round(buf.duration) + ' ثانية');
+            src.onended = function () { playing = null; say('خلص.'); };
+        }).catch(function () { say('الغنا فشل — جرّب تاني.'); });
+    }
+    function exportWav() {
+        var song = melody();
+        if (!song) { say('اعمل لحن الأول من تاب «اللحن».'); return; }
+        if (opts.voice === 'mine' && !Object.keys(store).length) { say('سجّل حروفك الأول.'); return; }
+        say('بصدّر الملف…');
+        render(song).then(function (buf) {
+            var blob = window.__voicelib.encodeWav(buf, 0, buf.duration);
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = 'غنا.wav'; a.rel = 'noopener';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+            say('اتنزّل: غنا.wav · ' + Math.round(buf.duration) + ' ثانية');
+        }).catch(function () { say('التصدير فشل.'); });
+    }
+    function init() {
+        buildRows();
+        refreshCount();
+        loadAll().then(function (all) {
+            store = all || {};
+            buildRows(); refreshCount();
+        }).catch(function () { });
+        if ($('singPlay')) $('singPlay').addEventListener('click', play);
+        if ($('singExport')) $('singExport').addEventListener('click', exportWav);
+        if ($('singLegato')) $('singLegato').addEventListener('click', function () {
+            opts.legato = !opts.legato; this.classList.toggle('on', opts.legato);
+        });
+        if ($('singVib')) $('singVib').addEventListener('click', function () {
+            opts.vib = !opts.vib; this.classList.toggle('on', opts.vib);
+        });
+        if ($('singVoice')) $('singVoice').addEventListener('change', function () {
+            opts.voice = this.value;
+            if ($('singVowelWrap')) $('singVowelWrap').classList.toggle('hidden', opts.voice !== 'synth');
+        });
+        if ($('singVowel')) $('singVowel').addEventListener('change', function () { opts.vowel = this.value; });
+    }
+    function stop() { stopRec(); if (playing) { try { playing.stop(); } catch (e) { } playing = null; } }
+
+    window.SingUI = { init: init, stop: stop, render: render, store: function () { return store; }, opts: opts };
+})();
+
 (function(){
-  var LABELS={voices:'الأصوات',beat:'الإيقاع',chord:'اللحن',lyrics:'الكلمات',project:'المشروع'};
+  var LABELS={voices:'الأصوات',sing:'الغنا',beat:'الإيقاع',chord:'اللحن',lyrics:'الكلمات',project:'المشروع'};
   var nav=document.getElementById('tabs');
   var names=Object.keys(LABELS).filter(function(k){ return !!document.getElementById('tab-'+k); });
   var btns=[];
@@ -2533,6 +2978,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     if(name!=='chord' && window.ChordUI) ChordUI.stop();
     if(name!=='lyrics' && window.LyricUI) LyricUI.stop();
     if(name!=='project' && window.ProjectUI && ProjectUI.stop) ProjectUI.stop();
+    if(name!=='sing' && window.SingUI) SingUI.stop();
     window.scrollTo(0,0);
   }
   btns.forEach(function(b){ b.addEventListener('click',function(){ show(b.getAttribute('data-tab')); }); });
@@ -2542,6 +2988,7 @@ if(window.BeatUI) BeatUI.init();
 if(window.ChordUI) ChordUI.init();
 if(window.LyricUI) LyricUI.init();
 if(window.ProjectUI) ProjectUI.init();
+if(window.SingUI) SingUI.init();
 </script>
 </body>
 </html>
