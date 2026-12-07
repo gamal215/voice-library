@@ -2782,6 +2782,21 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         src.start(t); src.stop(t + dur + 0.06);
         return rate;
     }
+    function singCons(oc, dest, t, midi, s) {
+        var f = 440 * Math.pow(2, (midi - 69) / 12);
+        var rate = s.f0 ? (f / s.f0) : 1;
+        var src = oc.createBufferSource();
+        src.buffer = bufOf(oc, s);
+        var g = oc.createGain();
+        var d = Math.min(0.09, s.data.length / s.sr);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.5, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        src.playbackRate.value = rate;
+        src.connect(g); g.connect(dest);
+        src.start(t); src.stop(t + d + 0.02);
+    }
+
     function synthNote(oc, dest, t, dur, midi, vowel, prevF) {
         var f = 440 * Math.pow(2, (midi - 69) / 12);
         var fm = FMT[vowel] || FMT.a;
@@ -2827,19 +2842,25 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         var vowelKeys = VOW.filter(function (v) { return v.k === 'a' || v.k === 'i' || v.k === 'u' || v.k === 'e' || v.k === 'o'; }).map(function (v) { return v.k; });
         song.bars.forEach(function (b, bi) {
             var t0 = 0.15 + bi * beat * 4;
-            var prev = 0, vi = 0;
+            var prev = 0, vi = 0, lastOnset = -99;
             for (var i = 0; i < 16; i++) {
                 if (b.melody[i] == null) continue;
+                var gapFromPrev = i - lastOnset;
                 var next = 16;
                 for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
                 var t = t0 + i * step;
                 var d = Math.max(0.14, (next - i) * step * 0.95);
                 if (useMine) {
+                    if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) {
+                        var cs = store.ma || store.na;
+                        singCons(oc, master, Math.max(0.01, t - 0.07), b.melody[i], cs);
+                    }
                     var key = vowelKeys[vi % vowelKeys.length];
                     var s = store[key];
                     if (!s) { s = store.a || store.i || store.u || store.e || store.o; }
                     if (s) prev = singNote(oc, master, t, d, b.melody[i], s, prev);
                     vi++;
+                    lastOnset = i;
                 } else {
                     prev = synthNote(oc, master, t, d, b.melody[i], opts.vowel, prev);
                 }
