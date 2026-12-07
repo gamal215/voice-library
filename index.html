@@ -338,6 +338,14 @@ body{padding-bottom:84px}
         <button class="chip" type="button" id="prjUnify">سرعة واحدة للإيقاع واللحن</button>
       </span>
     </div>
+    <div class="brow">
+      <span class="blab">الطول</span>
+      <span class="bctl chips" style="margin:0">
+        <button class="chip on" type="button" data-rep="1">مرة</button>
+        <button class="chip" type="button" data-rep="2">مرتين</button>
+        <button class="chip" type="button" data-rep="4">٤ مرات</button>
+      </span>
+    </div>
     <div class="actions" style="margin:10px 0 0">
       <button class="btn primary" id="prjSave" type="button">احفظ المشروع</button>
       <button class="btn" id="prjExport" type="button">⤓ نزّل الأغنية</button>
@@ -2030,6 +2038,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     var dbp = null;
     var SR = 44100;
     var unify = false;
+    var repeats = 1;
 
     function db() {
         if (dbp) return dbp;
@@ -2131,6 +2140,12 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function renderPiece(rec) {
         var beat = rec.beat, song = rec.song;
+        if (song && repeats > 1) {
+            var bars = [];
+            for (var r = 0; r < repeats; r++) bars = bars.concat(song.bars);
+            song = { mood: song.mood, root: song.root, mode: song.mode, bpm: song.bpm,
+                     voicing: song.voicing, counter: song.counter, inst: song.inst, bars: bars };
+        }
         if (unify && beat && song && beat.bpm !== song.bpm) {
             beat = { pat: beat.pat, fill: beat.fill, bpm: song.bpm, swing: beat.swing, bars: beat.bars };
         }
@@ -2247,6 +2262,14 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function init() {
         $('prjSave').addEventListener('click', save);
+        Array.prototype.forEach.call(document.querySelectorAll('[data-rep]'), function (b) {
+            b.addEventListener('click', function () {
+                repeats = +b.getAttribute('data-rep');
+                Array.prototype.forEach.call(document.querySelectorAll('[data-rep]'), function (x) { x.classList.remove('on'); });
+                b.classList.add('on');
+                $('prjState').textContent = repeats === 1 ? 'التصدير مرة واحدة' : 'التصدير ' + repeats + ' مرات';
+            });
+        });
         if ($('prjUnify')) $('prjUnify').addEventListener('click', function () {
             unify = !unify;
             this.classList.toggle('on', unify);
