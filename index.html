@@ -235,13 +235,14 @@ body{padding-bottom:84px}
       <button class="chip" type="button" data-preset="rock">روك</button>
       <button class="chip" type="button" data-preset="baladi">بلدي</button>
       <button class="chip" type="button" data-preset="hiphop">هيب هوب</button>
+      <button class="chip" type="button" id="beatVary">نوّع البارات</button>
       <button class="chip" type="button" id="beatFill">حطّ فل</button>
       <button class="chip" type="button" id="beatClearFill">امسح الفل</button>
       <button class="chip" type="button" id="beatClear">امسح الكل</button>
     </div>
     <div id="beatGrid" style="margin-top:12px"></div>
     <p class="label" id="beatExportState" style="margin-top:10px"></p>
-    <p class="note">دوس على المربعات تكوّن الخبطة. سبع أصوات، كل صف صوت وكل عمود سُدس عشر. «اعمل إيقاع» يكوّن لك خبطة جاهزة على الكثافة اللي تختارها، و«فل» بيحطّ لفّة في آخر بار.</p>
+    <p class="note">دوس على المربعات تكوّن الخبطة. سبع أصوات، كل صف صوت وكل عمود سُدس عشر. «اعمل إيقاع» يكوّن خبطة جاهزة على الكثافة اللي تختارها، وبيعمل بار تاني (B) بتبديل خفيف عشان اللوب ميبقاش مكرر. «نوّع البارات» بيشغّل ويقفل البار التاني، و«فل» بيحطّ لفّة في آخر بار.</p>
   </div>
 </div>
 <div id="tab-chord" class="hidden">
@@ -958,7 +959,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     var VOICES = { kick: kick, snare: snare, hat: hat, perc: perc, clap: clap, tom: tom, shaker: shaker };
 
     /* pattern: {kick:[16], snare:[16], hat:[16], perc:[16]} each 0/1, fill: same for last bar */
-    function schedule(c, dest, pattern, fill, bpm, swing, bars, fromStep) {
+    function schedule(c, dest, pattern, fill, bpm, swing, bars, fromStep, patternB) {
         var stepDur = 60 / bpm / 4;
         var total = bars * 16;
         var start = c.currentTime + 0.08;
@@ -966,7 +967,9 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             var step = (s + fromStep) % 16;
             var bar = Math.floor(s / 16);
             var t = start + s * stepDur + (step % 2 === 1 ? stepDur * swing : 0);
-            var use = (fill && bar === bars - 1) ? fill : pattern;
+            var use;
+            if (fill && bar === bars - 1 && (!patternB || bars >= 4)) use = fill;
+            else use = (patternB && bar % 2 === 1) ? patternB : pattern;
             for (var k in VOICES) {
                 var row = use[k];
                 if (!row) continue;
@@ -976,11 +979,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         }
         return start + total * stepDur;
     }
-    function render(pattern, fill, bpm, swing, bars, sampleRate) {
+    function render(pattern, fill, bpm, swing, bars, sampleRate, patternB) {
         var dur = bars * (60 / bpm) * 4 + 0.4;
         var sr = sampleRate || 44100;
         var oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
-        schedule(oc, oc.destination, pattern, fill, bpm, swing, bars, 0);
+        schedule(oc, oc.destination, pattern, fill, bpm, swing, bars, 0, patternB);
         return oc.startRendering().then(function (buf) {
             /* seven voices can stack on one step: pull the whole thing down instead of clipping */
             var pk = 0, i, ch, d;
@@ -1016,6 +1019,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     var state = {
         bpm: 92, swing: 0, bars: 2, playing: false, step: -1, density: 2, master: null,
         pat: { kick: [], snare: [], hat: [], perc: [] },
+        patB: null, vary: false,
         fill: null, timer: null, nextTime: 0, stepIndex: 0
     };
     function blank() { var a = []; for (var i = 0; i < 16; i++) a.push(0); return a; }
@@ -1100,7 +1104,10 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             while (state.nextTime < horizon) {
                 var s = state.stepIndex;
                 var step = s % 16, bar = Math.floor(s / 16) % state.bars;
-                var use = (state.fill && bar === state.bars - 1) ? state.fill : state.pat;
+                var pb = state.vary ? state.patB : null;
+                var use;
+                if (state.fill && bar === state.bars - 1 && (!pb || state.bars >= 4)) use = state.fill;
+                else use = (pb && bar % 2 === 1) ? pb : state.pat;
                 var t = state.nextTime + (step % 2 === 1 ? stepDur * state.swing : 0);
                 for (var k in BeatEngine.VOICES) {
                     var row = use[k];
@@ -1131,6 +1138,17 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         state.fill = fillPattern();
         $('beatFillState').textContent = 'فل في آخر بار';
     }
+    /* bar B: same groove, a couple of changes so the loop breathes */
+    function variation(p) {
+        var b = clone(p);
+        if (b.kick[8]) { b.kick[8] = 0; b.kick[10] = 2; } else { b.kick[8] = 2; }
+        if (b.snare[12] === 2 && Math.random() < 0.7) { b.snare[12] = 1; b.snare[14] = 2; }
+        if (Math.random() < 0.6) b.hat[15] = 2;
+        if (b.perc[6]) b.perc[6] = 0;
+        b.perc[10] = 2;
+        if (b.clap[12]) { b.clap[12] = 0; b.clap[4] = 2; }
+        return b;
+    }
     /* one tap: a groove that holds together, denser or lighter by the density setting */
     function generate() {
         var d = state.density || 2;
@@ -1146,17 +1164,24 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         [2, 6, 10, 14].forEach(function (s) { if (Math.random() < 0.28 * d) p.perc[s] = 1; });
         if (d >= 2 && Math.random() < 0.6) p.clap[12] = 2;
         if (d >= 2) { p.shaker[3] = 1; p.shaker[11] = 1; p.shaker[7] = 1; }
+        if (state.bars < 4) {
+            state.bars = 4;
+            if ($('beatBars')) $('beatBars').value = '4';
+        }
         state.pat = p;
+        state.patB = variation(p);
+        state.vary = true;
+        if ($('beatVary')) $('beatVary').classList.add('on');
         state.fill = fillPattern();
         sync();
-        $('beatFillState').textContent = 'إيقاع جديد · فل في آخر بار';
+        $('beatFillState').textContent = 'إيقاع جديد · ٤ بارات · بار A و B · فل في الآخر';
     }
     function clearFill() { state.fill = null; $('beatFillState').textContent = ''; }
 
     function exportWav() {
         var st = $('beatExportState');
         st.textContent = 'بجهّز الملف…';
-        BeatEngine.render(state.pat, state.fill, state.bpm, state.swing, state.bars).then(function (buf) {
+        BeatEngine.render(state.pat, state.fill, state.bpm, state.swing, state.bars, 0, state.vary ? state.patB : null).then(function (buf) {
             var blob = window.__voicelib.encodeWav(buf, 0, buf.duration);
             var name = 'beat-' + state.bpm + 'bpm.wav';
             var file = new File([blob], name, { type: 'audio/wav' });
@@ -1200,12 +1225,20 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             clearFill(); sync();
         });
         if ($('beatGen')) $('beatGen').addEventListener('click', generate);
+        if ($('beatVary')) $('beatVary').addEventListener('click', function () {
+            if (!state.patB) { state.patB = variation(state.pat); }
+            state.vary = !state.vary;
+            this.classList.toggle('on', state.vary);
+            $('beatFillState').textContent = state.vary ? 'بار A و B' : 'بار واحد متكرر';
+        });
         if ($('beatDensity')) $('beatDensity').addEventListener('change', function () { state.density = +this.value; });
     }
     function getState() {
         return {
             bpm: state.bpm, swing: state.swing, bars: state.bars,
             pat: clone(state.pat),
+            patB: state.patB ? clone(state.patB) : null,
+            vary: !!state.vary,
             fill: state.fill ? clone(state.fill) : null
         };
     }
@@ -1216,6 +1249,8 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         state.bars = o.bars || 2;
         state.pat = o.pat ? clone(o.pat) : clone(PRESETS.maqsum.pat);
         state.fill = o.fill ? clone(o.fill) : null;
+        state.patB = o.patB ? clone(o.patB) : null;
+        state.vary = !!o.vary;
         if ($('beatBpm')) { $('beatBpm').value = state.bpm; $('beatBpmOut').textContent = state.bpm; }
         if ($('beatSwing')) { $('beatSwing').value = Math.round(state.swing * 100); $('beatSwingOut').textContent = Math.round(state.swing * 100) + '%'; }
         if ($('beatBars')) $('beatBars').value = String(state.bars);
@@ -2100,7 +2135,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             beat = { pat: beat.pat, fill: beat.fill, bpm: song.bpm, swing: beat.swing, bars: beat.bars };
         }
         var b = (beat && window.BeatEngine)
-            ? BeatEngine.render(beat.pat, beat.fill, beat.bpm, beat.swing, beat.bars)
+            ? BeatEngine.render(beat.pat, beat.fill, beat.bpm, beat.swing, beat.bars, 0, beat.vary ? beat.patB : null)
             : Promise.resolve(null);
         var s = (song && window.SongEngine) ? SongEngine.render(song) : Promise.resolve(null);
         return Promise.all([b, s]).then(function (r) {
