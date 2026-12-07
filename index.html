@@ -104,7 +104,7 @@ body{padding-bottom:112px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
 .chip{appearance:none;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border-radius:99px;min-height:40px;color:var(--ink)}
 .chip:active{background:var(--sand)}
-.credit{text-align:center;color:var(--ink4);font-size:12px;margin:26px 0 0}
+.credit{text-align:center;color:var(--ink2);font-size:13px;margin:26px 0 0}
 /* chords + melody */
 #bars{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .barcard{border:1px solid var(--line);border-radius:12px;padding:10px}
@@ -801,7 +801,7 @@ var playingId = null, libSrc = null, bufCache = {};
 function render(){
   var list = $('list');
   allVoices().then(function(voices){
-    $('count').textContent = voices.length ? voices.length + (voices.length===1?' صوت':' أصوات') : '—';
+    $('count').textContent = voices.length ? voices.length + (voices.length===1?' صوت':' أصوات') : '';
     var total = voices.reduce(function(a,v){ return a + (v.size||0); }, 0);
     $('meta').textContent = voices.length ? (voices.length + ' صوت · ' + bytes(total) + ' على الجهاز') : APP_LINE;
     if(!voices.length){
@@ -819,7 +819,8 @@ function render(){
         '<div class="m"></div>' +
         '<div class="tools">' +
           '<button class="btn small" data-act="play">▶ اسمع</button>' +
-          '<button class="btn small" data-act="export">⤓ صدّر WAV</button>' +
+          '<button class="btn small" data-act="export" data-fmt="m4a">⤓ m4a</button>' +
+          '<button class="btn small" data-act="export" data-fmt="wav">⤓ WAV</button>' +
           '<button class="btn small" data-act="trim">✂ اقتطاع</button>' +
           '<button class="btn small" data-act="rename">✎ اسم</button>' +
           '<button class="btn small danger" data-act="del">حذف</button>' +
@@ -831,7 +832,7 @@ function render(){
         var b = ev.target.closest('button'); if(!b) return;
         var act = b.getAttribute('data-act');
         if(act==='play') playVoice(v, b);
-        if(act==='export') exportVoice(v);
+        if(act==='export') exportVoice(v, b.getAttribute('data-fmt'), b);
         if(act==='trim') openEditor(v.blob, v.id, v.trim);
         if(act==='rename'){ ed.buffer=null; ed.id=v.id; $('dlgTitle').textContent='تعديل الاسم'; $('voiceName').value=v.name; $('voiceNote').value=v.note||''; pendingSave='rename'; $('nameDlg').showModal(); }
         if(act==='del') confirmDelete(v, el);
@@ -883,21 +884,85 @@ function stopLib(){
   Array.prototype.forEach.call(document.querySelectorAll('.voice button[data-act="play"]'), function(b){ b.textContent='▶ اسمع'; });
 }
 
-function exportVoice(v){
+var NO_M4A = 'التليفون ده مش بيعمل m4a — نزّلت WAV';
+function exportVoice(v, fmt, btn){
+  var label = btn ? btn.textContent : '';
+  stopLib();
   toast('بجهّز الملف…');
   v.blob.arrayBuffer().then(function(ab){
     return ctx().decodeAudioData(ab);
   }).then(function(buf){
     var s = v.trim ? v.trim.start : 0, e = v.trim ? v.trim.end : buf.duration;
-    var wav = encodeWav(buf, s, e);
-    var fname = safeName(v.name) + '.wav';
-    var file = new File([wav], fname, {type:'audio/wav'});
-    if(navigator.canShare && navigator.canShare({files:[file]})){
-      navigator.share({files:[file], title: fname}).then(function(){ toast('جاهز للإرسال'); }).catch(function(){ download(wav, fname); });
-    } else {
-      download(wav, fname);
+    if(fmt !== 'm4a') return handoff(encodeWav(buf, s, e), safeName(v.name) + '.wav', 'audio/wav');
+    return toM4a(buf, s, e, btn, label).then(function(res){
+      if(res.codec === 'aac') return handoff(res.blob, safeName(v.name) + '.m4a', 'audio/mp4');
+      /* the phone put Opus inside an MP4 shell; WhatsApp will not play that, so hand him a WAV instead of a file that lies about itself */
+      return handoff(encodeWav(buf, s, e), safeName(v.name) + '.wav', 'audio/wav', NO_M4A);
+    }, function(){
+      return handoff(encodeWav(buf, s, e), safeName(v.name) + '.wav', 'audio/wav', NO_M4A);
+    });
+  }).catch(function(err){
+    if(btn) btn.textContent = label;
+    toast('التصدير فشل: ' + ((err && err.message) || err));
+  });
+}
+
+/* m4a the honest way: record the clip through a MediaRecorder and check what codec it really wrote */
+function toM4a(buf, start, end, btn, label){
+  return new Promise(function(resolve, reject){
+    var types = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+    var mime = null;
+    for(var i=0;i<types.length;i++){
+      if(window.MediaRecorder && MediaRecorder.isTypeSupported(types[i])){ mime = types[i]; break; }
     }
-  }).catch(function(e){ toast('التصدير فشل: '+e); });
+    if(!mime) return reject(new Error('no mp4 recorder'));
+    var ac = ctx();
+    var dur = Math.max(0.2, end - start);
+    var src = ac.createBufferSource(); src.buffer = buf;
+    var dest = ac.createMediaStreamDestination();
+    src.connect(dest);
+    var chunks = [], mr;
+    try { mr = new MediaRecorder(dest.stream, {mimeType: mime}); }
+    catch(e){ return reject(e); }
+    mr.ondataavailable = function(ev){ if(ev.data && ev.data.size) chunks.push(ev.data); };
+    mr.onstop = function(){
+      var blob = new Blob(chunks, {type:'audio/mp4'});
+      mp4Codec(blob).then(function(codec){ resolve({blob:blob, codec:codec}); });
+    };
+    var t0 = Date.now();
+    var tick = setInterval(function(){
+      if(btn) btn.textContent = 'بصدّر ' + Math.min(Math.round(dur), Math.round((Date.now()-t0)/1000)) + '/' + Math.round(dur) + 'ث';
+    }, 250);
+    mr.start(200);
+    src.start(0, start, dur);
+    src.onended = function(){
+      clearInterval(tick);
+      if(btn) btn.textContent = label;
+      setTimeout(function(){ try{ if(mr.state !== 'inactive') mr.stop(); }catch(e){} }, 150);
+    };
+  });
+}
+/* which codec did the recorder actually put in the file */
+function mp4Codec(blob){
+  return blob.slice(0, 65536).arrayBuffer().then(function(ab){
+    var u = new Uint8Array(ab), str = '';
+    for(var i=0;i<u.length;i++) str += String.fromCharCode(u[i]);
+    if(str.indexOf('mp4a') >= 0) return 'aac';
+    if(str.indexOf('Opus') >= 0) return 'opus';
+    return 'unknown';
+  });
+}
+/* share sheet first, plain download second */
+function handoff(blob, name, type, note){
+  var msg = note || ('اتحمّل: ' + name);
+  var file = new File([blob], name, {type:type});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    return navigator.share({files:[file], title:name})
+      .then(function(){ toast(note || ('جاهز للإرسال: ' + name)); })
+      .catch(function(){ download(blob, name); toast(msg); });
+  }
+  download(blob, name);
+  toast(msg);
 }
 /* a file name that survives being sent on: no bidi marks, no Arabic-Indic digits, no path characters */
 function safeName(s){
