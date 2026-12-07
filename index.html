@@ -44,7 +44,7 @@ h1{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:600}
 /* notice under the main actions: mic problems and import problems land here, in view */
 .notice{border:1px solid #f3c9cc;background:#fff7f7;border-radius:12px;padding:12px;margin:12px 0 0;display:block}
 .notice.ok{border-color:#cfe3dc;background:#f4faf8}
-.notice p{margin:0 0 10px;font-size:14px;line-height:1.55;color:var(--ink)}
+.notice p{margin:0 0 10px;font-size:14px;line-height:1.55;color:var(--ink);text-align:right}
 .notice .btn{width:auto}
 /* recorder */
 .rec-top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
@@ -449,23 +449,23 @@ function pickMime(){
 function startRecording(){
   hideNotice();
   if(!window.isSecureContext){
-    return showRecErr('الصفحة مفتوحة من غير اتصال آمن، فالمتصفح مش هيسمح بالمايك. افتح اللينك بـ https، أو استورد ملف صوت جاهز من تحت.');
+    return showRecErr('الصفحة مفتوحة من غير اتصال آمن، فالمتصفح مش هيسمح بالمايك. افتح اللينك بـ https، أو استورد ملف صوت جاهز من تحت.', 'مش جاهزة — افتح بـ https');
   }
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
-    return showRecErr('المتصفح ده مش بيدعم التسجيل من الميك. جرّب تفتح الصفحة في Chrome، أو استورد ملف صوت جاهز من تحت.');
+    return showRecErr('المتصفح ده مش بيدعم التسجيل من الميك. جرّب تفتح الصفحة في Chrome، أو استورد ملف صوت جاهز من تحت.', 'المتصفح مش بيدعم التسجيل');
   }
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1}})
   .then(function(stream){
     var tracks = stream.getAudioTracks ? stream.getAudioTracks() : [];
     if(!tracks.length){
       stopStream();
-      return showRecErr('المتصفح فتح المايك بس من غير مسار صوت. جرّب تقفل الصفحة وتفتحها تاني، أو استورد ملف صوت جاهز من تحت.');
+      return showRecErr('المتصفح فتح المايك بس من غير مسار صوت. جرّب تقفل الصفحة وتفتحها تاني، أو استورد ملف صوت جاهز من تحت.', 'الميك مش بيبعت صوت');
     }
     rec.stream = stream;
     rec.onTrackEnd = function(){
       /* the mic was taken away mid-take (a call came in, or the OS revoked it) */
       if(rec.mr && rec.mr.state !== 'inactive'){ try{ rec.mr.stop(); }catch(e){} }
-      showRecErr('المايك اتقفل في نص التسجيل (يمكن مكالمة جات). جرّب تسجّل تاني، أو استورد ملف صوت جاهز من تحت.');
+      showRecErr('المايك اتقفل في نص التسجيل (يمكن مكالمة جات). جرّب تسجّل تاني، أو استورد ملف صوت جاهز من تحت.', 'المايك اتقفل في النص');
     };
     tracks[0].addEventListener('ended', rec.onTrackEnd);
     rec.mime = pickMime();
@@ -481,6 +481,7 @@ function startRecording(){
       if(blob.size < 2000){
         $('btnRecord').disabled = false;
         showNotice('التسجيل طلع فاضي أو قصير جدًا (أقل من ثانية). جرّب تسجّل تاني وتخلّي الضغط شغّال شوية، أو استورد ملف صوت جاهز من تحت.', true);
+        setStatus('التسجيل طلع فاضي');
         return;
       }
       openEditor(blob, null, null);
@@ -489,6 +490,7 @@ function startRecording(){
     rec.t0 = Date.now();
     $('recorder').classList.remove('hidden');
     $('btnRecord').disabled = true;
+    setStatus('بنسجّل…');
     tickRec();
     meter(stream);
   })
@@ -506,10 +508,15 @@ function startRecording(){
     } else {
       msg = 'مش قادر أفتح الميك' + (n ? ' (' + n + ')' : '') + '. جرّب تاني، أو استورد ملف صوت جاهز من تحت.';
     }
-    showRecErr(msg);
+    var st = 'الميك مش شغّال';
+    if(n==='NotAllowedError' || n==='SecurityError') st = 'الميك مرفوض — استورد ملف';
+    else if(n==='NotFoundError' || n==='DevicesNotFoundError') st = 'مفيش مايك — استورد ملف';
+    else if(n==='NotReadableError' || n==='TrackStartError' || n==='AbortError') st = 'الميك مشغول — استورد ملف';
+    showRecErr(msg, st);
   });
 }
 /* the message the user actually sees: in view, under the buttons, with the import way out */
+function setStatus(t){ $('meta').textContent = t; }
 function showNotice(m, isError){
   var box = $('recNotice');
   $('recNoticeText').textContent = m;
@@ -517,7 +524,7 @@ function showNotice(m, isError){
   box.classList.remove('hidden');
 }
 function hideNotice(){ $('recNotice').classList.add('hidden'); }
-function showRecErr(m){ showNotice(m, true); $('btnRecord').disabled = false; }
+function showRecErr(m, status){ showNotice(m, true); setStatus(status || 'الميك مش شغّال'); $('btnRecord').disabled = false; }
 function stopStream(){
   if(rec.stream){
     rec.stream.getTracks().forEach(function(t){
@@ -567,6 +574,7 @@ function openEditor(blob, existingId, trim, fileName){
     ctx().decodeAudioData(fr.result.slice(0))
       .then(function(buf){
         hideNotice();
+        setStatus('جاهزة للتسجيل');
         ed.buffer = buf;
         ed.start = trim ? trim.start : 0;
         ed.end = trim ? trim.end : buf.duration;
@@ -800,7 +808,7 @@ function render(){
     var total = voices.reduce(function(a,v){ return a + (v.size||0); }, 0);
     $('meta').textContent = voices.length ? (voices.length + ' صوت · ' + bytes(total) + ' على الجهاز') : 'جاهزة للتسجيل';
     if(!voices.length){
-      list.innerHTML = '<div class="empty">لسه مفيش أصوات.<br>سجّل أول مقطع بزرار «سجّل صوتك».</div>';
+      list.innerHTML = '<div class="empty">لسه مفيش أصوات.<br>سجّل أول مقطع بالزرار اللي فوق.</div>';
       return;
     }
     list.innerHTML = '';
