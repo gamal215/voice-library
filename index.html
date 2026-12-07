@@ -331,6 +331,12 @@ body{padding-bottom:84px}
       <span class="blab">الاسم</span>
       <span class="bctl"><input type="text" id="prjName" placeholder="اسم المشروع" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit"></span>
     </div>
+    <div class="brow">
+      <span class="blab">السرعة</span>
+      <span class="bctl chips" style="margin:0">
+        <button class="chip" type="button" id="prjUnify">سرعة واحدة للإيقاع واللحن</button>
+      </span>
+    </div>
     <div class="actions" style="margin:10px 0 0">
       <button class="btn primary" id="prjSave" type="button">احفظ المشروع</button>
       <button class="btn" id="prjExport" type="button">⤓ نزّل الأغنية</button>
@@ -1988,6 +1994,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     var $ = function (id) { return document.getElementById(id); };
     var dbp = null;
     var SR = 44100;
+    var unify = false;
 
     function db() {
         if (dbp) return dbp;
@@ -2089,6 +2096,9 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function renderPiece(rec) {
         var beat = rec.beat, song = rec.song;
+        if (unify && beat && song && beat.bpm !== song.bpm) {
+            beat = { pat: beat.pat, fill: beat.fill, bpm: song.bpm, swing: beat.swing, bars: beat.bars };
+        }
         var b = (beat && window.BeatEngine)
             ? BeatEngine.render(beat.pat, beat.fill, beat.bpm, beat.swing, beat.bars)
             : Promise.resolve(null);
@@ -2202,6 +2212,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     function init() {
         $('prjSave').addEventListener('click', save);
+        if ($('prjUnify')) $('prjUnify').addEventListener('click', function () {
+            unify = !unify;
+            this.classList.toggle('on', unify);
+            $('prjState').textContent = unify ? 'التصدير بسرعة واحدة' : 'كل واحد بسرعته';
+        });
         $('prjExport').addEventListener('click', function () {
             var c = current();
             download({ name: c.name, beat: c.beat, song: c.song }, $('prjState'));
