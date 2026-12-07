@@ -2754,8 +2754,14 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         src.buffer = bufOf(oc, s);
         var len = s.data.length / s.sr;
         src.loop = true;
-        src.loopStart = Math.max(0.04, len * 0.35);
-        src.loopEnd = Math.max(0.08, len * 0.85);
+        /* loop an exact number of pitch periods so the seam does not click */
+        var per = s.f0 ? (s.sr / s.f0) : 0;
+        var ls = Math.floor(len * 0.35 * s.sr);
+        var ll = Math.floor(len * 0.45 * s.sr);
+        if (per > 2) { ls = Math.round(ls / per) * per; ll = Math.max(per * 2, Math.round(ll / per) * per); }
+        if (ls + ll > s.data.length) { ll = Math.max(per * 2, s.data.length - ls); }
+        src.loopStart = Math.max(0.02, ls / s.sr);
+        src.loopEnd = Math.min(len, (ls + ll) / s.sr);
         var lp = oc.createBiquadFilter(); lp.type = 'lowpass';
         lp.frequency.value = Math.max(1400, Math.min(15000, 7200 / Math.pow(rate, 0.55)));
         var pk = oc.createBiquadFilter(); pk.type = 'peaking';
