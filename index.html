@@ -226,6 +226,10 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
     <p class="note">دوس «سجّل» وقدّامك ٣ ثواني تقول الصوت المكتوب. التسجيل بيتخزن على تليفونك، ومش بيطلع منه أبداً.
     لو واحدة طلعت واطية أو عالية، سجّلها لوحدها تاني — مش لازم تعيد الكل.</p>
     <div id="singRows"></div>
+    <div class="actions" style="margin-top:14px">
+      <button class="btn" type="button" id="singExportRec">⤓ نزّل تسجيلي كملف واحد</button>
+    </div>
+    <p class="label" style="margin-top:8px">ملف واحد، مونو، 44.1 كيلو، من غير أي معالجة — تبعته زي ما هو.</p>
   </div>
 
   <div class="card">
@@ -2962,6 +2966,35 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             say('اتنزّل ملف الغنا · ' + Math.round(buf.duration) + ' ثانية');
         }).catch(function () { say('التصدير فشل.'); });
     }
+    function exportRecordings() {
+        var keys = VOW.map(function (v) { return v.k; }).filter(function (k) { return !!store[k]; });
+        if (!keys.length) { say('لسه مفيش تسجيل. سجّل حرف واحد على الأقل الأول.'); return; }
+        var gap = 0.12, total = 0;
+        keys.forEach(function (k) { total += store[k].data.length / store[k].sr + gap; });
+        var oc = new OfflineAudioContext(1, Math.ceil(total * SR), SR);
+        var t = 0.02;
+        keys.forEach(function (k) {
+            var sm = store[k];
+            var b = oc.createBuffer(1, sm.data.length, sm.sr);
+            b.getChannelData(0).set(sm.data);
+            var src = oc.createBufferSource();
+            src.buffer = b;
+            src.connect(oc.destination);
+            src.start(t);
+            t += sm.data.length / sm.sr + gap;
+        });
+        say('بجهّز الملف…');
+        oc.startRendering().then(function (buf) {
+            var blob = window.__voicelib.encodeWav(buf, 0, buf.duration);
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = 'sawti.wav'; a.rel = 'noopener';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+            say('اتنزّل ملف واحد · ' + keys.length + ' حروف · ' + Math.round(buf.duration) + ' ثانية · مونو 44.1 كيلو');
+        }).catch(function () { say('التنزيل فشل — جرّب تاني.'); });
+    }
+
     function init() {
         buildRows();
         refreshCount();
@@ -2969,6 +3002,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             store = all || {};
             buildRows(); refreshCount();
         }).catch(function () { });
+        if ($('singExportRec')) $('singExportRec').addEventListener('click', exportRecordings);
         if ($('singPlay')) $('singPlay').addEventListener('click', play);
         if ($('singExport')) $('singExport').addEventListener('click', exportWav);
         if ($('singLegato')) $('singLegato').addEventListener('click', function () {
