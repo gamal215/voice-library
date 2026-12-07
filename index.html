@@ -456,7 +456,18 @@ function startRecording(){
   }
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1}})
   .then(function(stream){
+    var tracks = stream.getAudioTracks ? stream.getAudioTracks() : [];
+    if(!tracks.length){
+      stopStream();
+      return showRecErr('المتصفح فتح المايك بس من غير مسار صوت. جرّب تقفل الصفحة وتفتحها تاني، أو استورد ملف صوت جاهز من تحت.');
+    }
     rec.stream = stream;
+    rec.onTrackEnd = function(){
+      /* the mic was taken away mid-take (a call came in, or the OS revoked it) */
+      if(rec.mr && rec.mr.state !== 'inactive'){ try{ rec.mr.stop(); }catch(e){} }
+      showRecErr('المايك اتقفل في نص التسجيل (يمكن مكالمة جات). جرّب تسجّل تاني، أو استورد ملف صوت جاهز من تحت.');
+    };
+    tracks[0].addEventListener('ended', rec.onTrackEnd);
     rec.mime = pickMime();
     var opts = rec.mime ? {mimeType:rec.mime} : {};
     rec.mr = new MediaRecorder(stream, opts);
@@ -467,7 +478,11 @@ function startRecording(){
       var type = rec.mime || (rec.chunks[0] && rec.chunks[0].type) || 'audio/webm';
       var blob = new Blob(rec.chunks, {type:type.split(';')[0]});
       rec.chunks = [];
-      if(blob.size < 2000){ toast('التسجيل قصير جدًا'); return; }
+      if(blob.size < 2000){
+        $('btnRecord').disabled = false;
+        showNotice('التسجيل طلع فاضي أو قصير جدًا (أقل من ثانية). جرّب تسجّل تاني وتخلّي الضغط شغّال شوية، أو استورد ملف صوت جاهز من تحت.', true);
+        return;
+      }
       openEditor(blob, null, null);
     };
     rec.mr.start(250);
@@ -504,7 +519,13 @@ function showNotice(m, isError){
 function hideNotice(){ $('recNotice').classList.add('hidden'); }
 function showRecErr(m){ showNotice(m, true); $('btnRecord').disabled = false; }
 function stopStream(){
-  if(rec.stream){ rec.stream.getTracks().forEach(function(t){ t.stop(); }); rec.stream=null; }
+  if(rec.stream){
+    rec.stream.getTracks().forEach(function(t){
+      if(rec.onTrackEnd){ try{ t.removeEventListener('ended', rec.onTrackEnd); }catch(e){} }
+      t.stop();
+    });
+    rec.stream=null;
+  }
   if(rec.raf) cancelAnimationFrame(rec.raf), rec.raf=0;
   if(rec.timer) clearInterval(rec.timer), rec.timer=null;
   $('lvl').style.width='0%';
