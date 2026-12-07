@@ -111,6 +111,16 @@ body{padding-bottom:84px}
 .roll i.on{background:var(--ink)}
 .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 @media (max-width:360px){ #bars{grid-template-columns:1fr} }
+/* lyrics */
+.lyrow{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.lyk{color:var(--ink2)}
+.lyv{font-weight:600}
+.lycmp{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:14px;font-weight:600}
+.lycmp.ok{background:#eef4f2;color:#3d6f63}
+.lycmp.no{background:#fdf0f1;color:#a3232e}
+.lyline{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.lytxt{font-size:15px;line-height:1.5}
+#lyLines .label{margin-top:12px}
 
 </style>
 </head>
@@ -243,6 +253,31 @@ body{padding-bottom:84px}
     <div id="bars"></div>
     <p class="label" id="chordState" style="margin-top:10px"></p>
     <p class="note">الكوردات بتيجي من المقام والمزاج، واللحن بيتبع الكورد. «بدّل اللحن» بيغيّر بار واحد بس ويسيب الباقي زي ما هو.</p>
+  </div>
+</div>
+<div id="tab-lyrics" class="hidden">
+  <div class="card">
+    <div class="spread">
+      <strong>الكلمات</strong>
+      <span class="label" id="lyCount">—</span>
+    </div>
+    <textarea id="lyText" placeholder="اكتب السطر هنا…" style="margin-top:10px;min-height:70px"></textarea>
+    <div class="actions" style="margin:10px 0 0">
+      <button class="btn primary" id="lyCheck" type="button">حلّل السطر</button>
+      <button class="btn" id="lySave" type="button">احفظه</button>
+    </div>
+    <div id="lyOut" style="margin-top:12px"></div>
+    <div id="lyFam" style="margin-top:6px"></div>
+    <div class="brow" style="margin-top:14px">
+      <span class="blab">سطر مرجعي</span>
+      <span class="bctl"><input type="text" id="lyRef" placeholder="سطر وزنه صح، للمقارنة" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit"></span>
+    </div>
+    <div class="actions" style="margin:12px 0 0">
+      <button class="btn" id="lyExport" type="button">⤓ صدّر الأسطر</button>
+    </div>
+    <p class="label" id="lyState" style="margin-top:8px"></p>
+    <div id="lyLines" style="margin-top:14px"></div>
+    <p class="note">المقاطع تقديرية من غير تشكيل. لو حطيت سطر مرجعي وزنه مضبوط، الأداة تقارن إيقاع سطرك بيه وتقولك مطابق ولا لأ. القافية بتتجمّع لوحدها.</p>
   </div>
 </div>
 <nav class="tabs" id="tabs"></nav>
@@ -1294,6 +1329,238 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
     window.ChordUI = { init: init, stop: stop };
 })();
+/* Lyric workshop: Arabic rhyme, approximate syllables, pattern compare, line storage. */
+(function () {
+    'use strict';
+    var $ = function (id) { return document.getElementById(id); };
+    var LONG = { 'ا': 1, 'و': 1, 'ي': 1, 'ى': 1, 'آ': 1, 'إ': 0, 'أ': 0, 'ؤ': 0, 'ئ': 0 };
+    var MARKS = { '\u064E': 1, '\u064F': 1, '\u0650': 1 };   /* fatha damma kasra */
+    var SHADDA = '\u0651', SUKUN = '\u0652';
+
+    function norm(s) {
+        return s.replace(/[\u0640]/g, '')            /* tatweel */
+                .replace(/[أإآ]/g, 'ا')
+                .replace(/ى/g, 'ي')
+                .replace(/ة/g, 'ه')
+                .replace(/[\u064B-\u0652]/g, '');
+    }
+    function isLetter(ch) { return /[\u0621-\u064A]/.test(ch); }
+
+    /* syllable pattern: 1 = long, 0 = short. Approximate without diacritics. */
+    function pattern(text) {
+        var out = [], prev = 'start';
+        for (var i = 0; i < text.length; i++) {
+            var ch = text[i];
+            if (MARKS[ch]) { prev = 'short'; continue; }
+            if (ch === SUKUN) { prev = 'cons'; continue; }
+            if (ch === SHADDA) { continue; }
+            if (!isLetter(ch)) { prev = 'start'; continue; }
+            var lng = LONG[ch] === 1 && out.length > 0;
+            if (lng) { out[out.length - 1] = 1; prev = 'long'; continue; }
+            if (prev === 'short' || prev === 'start' || prev === 'cons') {
+                if (prev === 'cons' && out.length) { prev = 'cons'; continue; }
+                out.push(0);
+            }
+            prev = 'cons';
+        }
+        return out;
+    }
+    function syllables(text) { return pattern(text).length; }
+
+    /* rhyme: last word stripped, then its tail from the last long vowel */
+    function rhyme(text) {
+        var t = norm(text).replace(/[^\u0621-\u064A\s]/g, ' ').trim();
+        var words = t.split(/\s+/).filter(Boolean);
+        if (!words.length) return '';
+        var w = words[words.length - 1];
+        var idx = -1;
+        for (var i = w.length - 1; i >= 0; i--) {
+            if (LONG[w[i]] === 1 && i > 0) { idx = i; break; }
+        }
+        if (idx < 0) return w.slice(-2);
+        return w.slice(Math.max(0, idx - 1));
+    }
+
+    var FAMILIES = [
+        { end: 'ان', words: ['زمان', 'مكان', 'أمان', 'لسان', 'حنان', 'بيان', 'كمان', 'أغان'] },
+        { end: 'ين', words: ['حنين', 'يقين', 'سنين', 'عيوني', 'طين', 'مسكين', 'نور الدين'] },
+        { end: 'ار', words: ['نهار', 'ديار', 'صغار', 'كبار', 'قرار', 'بحار', 'أسرار'] },
+        { end: 'ير', words: ['كبير', 'صغير', 'أخير', 'مصير', 'تعبير', 'تفسير'] },
+        { end: 'اب', words: ['باب', 'كتاب', 'سحاب', 'شباب', 'جواب', 'حساب', 'غياب'] },
+        { end: 'ام', words: ['كلام', 'سلام', 'غرام', 'أيام', 'أحلام', 'ظلام', 'حسام'] },
+        { end: 'ون', words: ['قلوب', 'دروب', 'عيون', 'شجون', 'تكون', 'سكون', 'فتون'] },
+        { end: 'يل', words: ['ليل', 'جميل', 'دليل', 'رحيل', 'طويل', 'قليل', 'مستحيل'] },
+        { end: 'ة', words: ['حكايه', 'بدايه', 'نهايه', 'وصايه', 'كفايه', 'هوايه'] },
+        { end: 'ي', words: ['قلبي', 'دربي', 'حبي', 'جنبي', 'عيني', 'سنيني', 'حياتي'] }
+    ];
+
+    /* ---------- storage ---------- */
+    var dbp = null;
+    function db() {
+        if (dbp) return dbp;
+        dbp = new Promise(function (res, rej) {
+            var r = indexedDB.open('lyriclib', 1);
+            r.onupgradeneeded = function () {
+                var d = r.result;
+                if (!d.objectStoreNames.contains('lines')) d.createObjectStore('lines', { keyPath: 'id' });
+            };
+            r.onsuccess = function () { res(r.result); };
+            r.onerror = function () { rej(r.error); };
+        });
+        return dbp;
+    }
+    function store(mode) { return db().then(function (d) { return d.transaction('lines', mode).objectStore('lines'); }); }
+    function req(r) { return new Promise(function (res, rej) { r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
+    function allLines() { return store('readonly').then(function (s) { return req(s.getAll()); }).then(function (v) { return (v || []).sort(function (a, b) { return b.at - a.at; }); }); }
+    function putLine(l) { return store('readwrite').then(function (s) { return req(s.put(l)); }); }
+    function delLine(id) { return store('readwrite').then(function (s) { return req(s.delete(id)); }); }
+
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+    /* ---------- ui ---------- */
+    function showAnalysis() {
+        var t = $('lyText').value.trim();
+        var out = $('lyOut');
+        if (!t) { out.textContent = ''; return; }
+        var p = pattern(t), s = p.length, r = rhyme(t);
+        var pat = p.map(function (x) { return x ? '–' : '·'; }).join(' ');
+        out.innerHTML = '';
+        var rows = [
+            ['المقاطع (تقديري)', String(s)],
+            ['القافية', r || '—'],
+            ['إيقاع السطر', pat || '—'],
+            ['الحروف', String(norm(t).replace(/[^\u0621-\u064A]/g, '').length)]
+        ];
+        rows.forEach(function (row) {
+            var d = document.createElement('div');
+            d.className = 'lyrow';
+            d.innerHTML = '<span class="lyk"></span><span class="lyv mono"></span>';
+            d.querySelector('.lyk').textContent = row[0];
+            d.querySelector('.lyv').textContent = row[1];
+            out.appendChild(d);
+        });
+        var ref = $('lyRef').value.trim();
+        if (ref) {
+            var rp = pattern(ref).map(function (x) { return x ? '1' : '0'; }).join('');
+            var tp = p.map(function (x) { return x ? '1' : '0'; }).join('');
+            var same = rp === tp;
+            var box = document.createElement('div');
+            box.className = 'lycmp ' + (same ? 'ok' : 'no');
+            box.textContent = same ? 'الوزن مطابق للسطر المرجعي' : 'الوزن مختلف عن المرجع (' + rp.length + ' مقابل ' + tp.length + ' مقطع)';
+            out.appendChild(box);
+        }
+        var fam = FAMILIES.filter(function (f) { return r && r.slice(-2) === f.end; })[0];
+        var famBox = $('lyFam');
+        famBox.innerHTML = '';
+        if (fam) {
+            var h = document.createElement('div');
+            h.className = 'label';
+            h.textContent = 'كلمات على نفس القافية (' + fam.end + ')';
+            famBox.appendChild(h);
+            var wrap = document.createElement('div');
+            wrap.className = 'chips';
+            fam.words.forEach(function (w) {
+                var c = document.createElement('span');
+                c.className = 'chip';
+                c.textContent = w;
+                wrap.appendChild(c);
+            });
+            famBox.appendChild(wrap);
+        } else {
+            var all = document.createElement('div');
+            all.className = 'chips';
+            FAMILIES.forEach(function (f) {
+                var c = document.createElement('button');
+                c.type = 'button';
+                c.className = 'chip';
+                c.textContent = 'ـ' + f.end;
+                c.addEventListener('click', function () {
+                    $('lyFam').innerHTML = '';
+                    var w2 = document.createElement('div');
+                    w2.className = 'chips';
+                    f.words.forEach(function (x) { var s2 = document.createElement('span'); s2.className = 'chip'; s2.textContent = x; w2.appendChild(s2); });
+                    $('lyFam').appendChild(w2);
+                });
+                all.appendChild(c);
+            });
+            famBox.appendChild(all);
+        }
+    }
+
+    function renderLines() {
+        var box = $('lyLines');
+        allLines().then(function (lines) {
+            $('lyCount').textContent = lines.length ? lines.length + ' سطر' : '—';
+            if (!lines.length) { box.innerHTML = '<div class="empty">مفيش سطور محفوظة.</div>'; return; }
+            box.innerHTML = '';
+            var groups = {};
+            lines.forEach(function (l) { (groups[l.rhyme || '—'] = groups[l.rhyme || '—'] || []).push(l); });
+            Object.keys(groups).forEach(function (k) {
+                var head = document.createElement('div');
+                head.className = 'label';
+                head.textContent = 'قافية ' + k + ' · ' + groups[k].length;
+                box.appendChild(head);
+                groups[k].forEach(function (l) {
+                    var row = document.createElement('div');
+                    row.className = 'lyline';
+                    var txt = document.createElement('div');
+                    txt.className = 'lytxt';
+                    txt.textContent = l.text;
+                    var meta = document.createElement('div');
+                    meta.className = 'label';
+                    meta.textContent = l.syl + ' مقطع';
+                    var del = document.createElement('button');
+                    del.type = 'button'; del.className = 'chip'; del.textContent = 'حذف';
+                    del.addEventListener('click', function () { delLine(l.id).then(renderLines); });
+                    row.appendChild(txt); row.appendChild(meta); row.appendChild(del);
+                    box.appendChild(row);
+                });
+            });
+        });
+    }
+
+    function saveLine() {
+        var t = $('lyText').value.trim();
+        if (!t) return;
+        putLine({ id: uid(), text: t, rhyme: rhyme(t), syl: syllables(t), at: Date.now() }).then(function () {
+            $('lyText').value = '';
+            $('lyOut').innerHTML = '';
+            $('lyFam').innerHTML = '';
+            renderLines();
+        });
+    }
+
+    function exportAll() {
+        allLines().then(function (lines) {
+            if (!lines.length) { $('lyState').textContent = 'مفيش سطور'; return; }
+            var txt = lines.map(function (l) { return l.text; }).join('\n');
+            var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+            var name = 'lyrics.txt';
+            var file = new File([blob], name, { type: 'text/plain' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                navigator.share({ files: [file], title: name }).then(function () { $('lyState').textContent = 'جاهز للإرسال'; }).catch(function () { dl(blob, name); });
+            } else { dl(blob, name); }
+        });
+    }
+    function dl(blob, name) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = name; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
+        $('lyState').textContent = 'اتحمّل: ' + name;
+    }
+
+    function init() {
+        $('lyCheck').addEventListener('click', showAnalysis);
+        $('lyText').addEventListener('input', showAnalysis);
+        $('lyRef').addEventListener('input', showAnalysis);
+        $('lySave').addEventListener('click', saveLine);
+        $('lyExport').addEventListener('click', exportAll);
+        renderLines();
+    }
+    window.LyricUI = { init: init, stop: function () { } };
+})();
 
 (function(){
   var LABELS={voices:'الأصوات',beat:'الإيقاع',chord:'اللحن',lyrics:'الكلمات'};
@@ -1310,6 +1577,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     btns.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tab')===name); });
     if(name!=='beat' && window.BeatUI) BeatUI.stop();
     if(name!=='chord' && window.ChordUI) ChordUI.stop();
+    if(name!=='lyrics' && window.LyricUI) LyricUI.stop();
     window.scrollTo(0,0);
   }
   btns.forEach(function(b){ b.addEventListener('click',function(){ show(b.getAttribute('data-tab')); }); });
@@ -1317,6 +1585,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
 if(window.BeatUI) BeatUI.init();
 if(window.ChordUI) ChordUI.init();
+if(window.LyricUI) LyricUI.init();
 </script>
 </body>
 </html>
