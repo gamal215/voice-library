@@ -83,12 +83,12 @@ textarea{resize:vertical;min-height:64px}
 .err{color:var(--red);font-size:14px;margin-top:8px}
 
 /* tabs + beat */
-.tabs{position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:6px;z-index:40;max-width:640px;margin:0 auto}
+.tabs{position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(37,31,33,.07);display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:6px;z-index:40;max-width:640px;margin:0 auto}
 .tab{flex:1;appearance:none;border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--ink2);padding:10px 4px;border-radius:10px;min-height:44px}
 .tab.on{color:var(--ink);background:var(--sand)}
-body{padding-bottom:84px}
-.brow{display:grid;grid-template-columns:56px 1fr;gap:8px;align-items:center;margin-bottom:6px}
-.blab{font-size:12px;color:var(--ink2)}
+body{padding-bottom:112px}
+.brow{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:center;margin-bottom:6px}
+.blab{font-size:12px;color:var(--ink2);white-space:nowrap}
 .bcells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
 .bcell{height:34px;border:1px solid var(--line);background:#fbfafa;border-radius:5px;padding:0;appearance:none}
 .bcell.beat{background:#f3f1f1}
@@ -114,6 +114,12 @@ body{padding-bottom:84px}
 .roll i.alt{background:#9aa3b2}
 .roll2{height:14px;margin-top:5px}
 .roll2 i.on{height:9px}
+
+/* mood chips as an even grid, and control chip groups on a single row at phone width */
+#moodChips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 2px}
+#moodChips .chip{width:100%;padding:8px 6px;text-align:center}
+.brow .bctl.chips{display:flex;flex-wrap:nowrap;gap:6px;margin:0;min-width:0}
+.brow .bctl.chips .chip{flex:0 1 auto;min-width:0;padding:8px 10px;white-space:nowrap}
 /* lyrics */
 .lyrow{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
 .lyk{color:var(--ink2)}
