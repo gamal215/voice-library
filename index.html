@@ -1784,8 +1784,26 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     function delLine(id) { return store('readwrite').then(function (s) { return req(s.delete(id)); }); }
 
     function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    var editing = null;
 
     /* ---------- ui ---------- */
+    function addWord(w) {
+        var t = $('lyText');
+        var v = t.value.replace(/\s+$/, '');
+        t.value = v ? v + ' ' + w : w;
+        showAnalysis();
+        t.focus();
+    }
+    function wordChip(w) {
+        var c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'chip';
+        c.textContent = w;
+        c.title = 'ضيف الكلمة للسطر';
+        c.addEventListener('click', function () { addWord(w); });
+        return c;
+    }
+
     function showAnalysis() {
         var t = $('lyText').value.trim();
         var out = $('lyOut');
@@ -1827,12 +1845,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             famBox.appendChild(h);
             var wrap = document.createElement('div');
             wrap.className = 'chips';
-            fam.words.forEach(function (w) {
-                var c = document.createElement('span');
-                c.className = 'chip';
-                c.textContent = w;
-                wrap.appendChild(c);
-            });
+            fam.words.forEach(function (w) { wrap.appendChild(wordChip(w)); });
             famBox.appendChild(wrap);
         } else {
             var all = document.createElement('div');
@@ -1846,7 +1859,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
                     $('lyFam').innerHTML = '';
                     var w2 = document.createElement('div');
                     w2.className = 'chips';
-                    f.words.forEach(function (x) { var s2 = document.createElement('span'); s2.className = 'chip'; s2.textContent = x; w2.appendChild(s2); });
+                    f.words.forEach(function (x) { w2.appendChild(wordChip(x)); });
                     $('lyFam').appendChild(w2);
                 });
                 all.appendChild(c);
@@ -1877,10 +1890,13 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
                     var meta = document.createElement('div');
                     meta.className = 'label';
                     meta.textContent = l.syl + ' مقطع تقديري';
+                    var ed = document.createElement('button');
+                    ed.type = 'button'; ed.className = 'chip'; ed.textContent = 'عدّل';
+                    ed.addEventListener('click', function () { startEdit(l); });
                     var del = document.createElement('button');
                     del.type = 'button'; del.className = 'chip'; del.textContent = 'حذف';
                     del.addEventListener('click', function () { delLine(l.id).then(renderLines); });
-                    row.appendChild(txt); row.appendChild(meta); row.appendChild(del);
+                    row.appendChild(txt); row.appendChild(meta); row.appendChild(ed); row.appendChild(del);
                     box.appendChild(row);
                 });
             });
@@ -1890,18 +1906,54 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     function saveLine() {
         var t = $('lyText').value.trim();
         if (!t) return;
-        putLine({ id: uid(), text: t, rhyme: rhyme(t), syl: syllables(t), at: Date.now() }).then(function () {
+        var rec = { id: editing || uid(), text: t, rhyme: rhyme(t), syl: syllables(t), at: Date.now() };
+        var wasEdit = !!editing;
+        if (!wasEdit) {
+            allLines().then(function (lines) {
+                var dup = lines.filter(function (l) { return l.text === t; })[0];
+                if (dup) {
+                    $('lyState').textContent = 'السطر ده محفوظ قبل كده';
+                    return;
+                }
+                finish(rec, false);
+            });
+        } else {
+            finish(rec, true);
+        }
+    }
+    function finish(rec, wasEdit) {
+        putLine(rec).then(function () {
+            editing = null;
+            $('lySave').textContent = 'احفظه';
             $('lyText').value = '';
             $('lyOut').innerHTML = '';
             $('lyFam').innerHTML = '';
+            $('lyState').textContent = wasEdit ? 'اتعدّل' : 'اتحفظ';
             renderLines();
         });
+    }
+    function startEdit(l) {
+        editing = l.id;
+        $('lyText').value = l.text;
+        $('lySave').textContent = 'احفظ التعديل';
+        $('lyState').textContent = 'بتعدّل سطر محفوظ';
+        showAnalysis();
+        $('lyText').focus();
+        window.scrollTo(0, 0);
     }
 
     function exportAll() {
         allLines().then(function (lines) {
             if (!lines.length) { $('lyState').textContent = 'مفيش سطور'; return; }
-            var txt = lines.map(function (l) { return l.text; }).join('\n');
+            var groups = {};
+            lines.slice().reverse().forEach(function (l) { var k = l.rhyme || '—'; (groups[k] = groups[k] || []).push(l.text); });
+            var parts = [];
+            Object.keys(groups).forEach(function (k) {
+                parts.push('— قافية ' + k + ' —');
+                groups[k].forEach(function (t2) { parts.push(t2); });
+                parts.push('');
+            });
+            var txt = parts.join('\n');
             var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
             var name = 'lyrics.txt';
             var file = new File([blob], name, { type: 'text/plain' });
