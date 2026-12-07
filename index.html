@@ -256,6 +256,9 @@ body{padding-bottom:84px}
       <button class="chip" type="button" data-mood="happy">فرح</button>
       <button class="chip" type="button" data-mood="calm">هادئ</button>
       <button class="chip" type="button" data-mood="epic">ملحمي</button>
+      <button class="chip" type="button" data-mood="hijaz">حجاز</button>
+      <button class="chip" type="button" data-mood="kurd">كرد</button>
+      <button class="chip" type="button" data-mood="saba">صبا</button>
     </div>
     <div class="brow" style="margin-top:10px">
       <span class="blab">المقام</span>
@@ -293,7 +296,7 @@ body{padding-bottom:84px}
     </div>
     <div id="bars"></div>
     <p class="label" id="chordState" style="margin-top:10px"></p>
-    <p class="note">الكوردات بتيجي من المقام والمزاج، واللحن بيتبع الكورد، والبيس بيمشي مش واقف على الأصل. «بدّل اللحن» أو «بدّل الكورد» بيغيّر بار واحد بس ويسيب الباقي زي ما هو.</p>
+    <p class="note">الكوردات مبنية من درجات المقام نفسه، فكل نغمة في الكورد من غير ما تخرج بره المقام. حجاز وكرد وصبا مقامات شرقية، والباقي نهاوند وعجم. «بدّل اللحن» أو «بدّل الكورد» بيغيّر بار واحد بس ويسيب الباقي زي ما هو.</p>
   </div>
 </div>
 <div id="tab-lyrics" class="hidden">
@@ -1267,7 +1270,9 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
     window.BeatUI = { init: init, stop: stop, getState: getState, setState: setState };
 })();
-/* Chords + melody + counter-line: generative, synthesised, offline-renderable. */
+/* Chords + melody + counter-line: generative, synthesised, offline-renderable.
+   Chords are built from the scale's own degrees, so every chord tone belongs to
+   the maqam - no borrowed notes. */
 (function () {
     'use strict';
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -1345,35 +1350,78 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
 
     var NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-    var SCALE = { M: [0, 2, 4, 5, 7, 9, 11], m: [0, 2, 3, 5, 7, 8, 10] };
-    var MOODS = {
-        sad: { label: 'حزين', mode: 'm', prog: [[0, 'm'], [5, 'm'], [3, 'M'], [10, 'M']] },
-        happy: { label: 'فرح', mode: 'M', prog: [[0, 'M'], [7, 'M'], [9, 'm'], [5, 'M']] },
-        calm: { label: 'هادئ', mode: 'M', prog: [[0, 'M'], [9, 'm'], [5, 'M'], [7, 'M']] },
-        epic: { label: 'ملحمي', mode: 'm', prog: [[0, 'm'], [8, 'M'], [3, 'M'], [10, 'M']] }
+    var FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+    /* scales, in semitones from the tonic. M/m are the plain Western modes the
+       app already had; the three after them are maqamat. */
+    var SCALE = {
+        M: [0, 2, 4, 5, 7, 9, 11],
+        m: [0, 2, 3, 5, 7, 8, 10],
+        hijaz: [0, 1, 4, 5, 7, 8, 10],
+        kurd: [0, 1, 3, 5, 7, 8, 10],
+        saba: [0, 1, 3, 4, 7, 8, 10]
     };
-    var CHORD_TONES = { M: [0, 4, 7], m: [0, 3, 7] };
+
+    /* a mood is a scale plus the degrees its progression walks through */
+    var MOODS = {
+        sad: { label: 'حزين', mode: 'm', prog: [0, 5, 3, 10] },
+        happy: { label: 'فرح', mode: 'M', prog: [0, 7, 9, 5] },
+        calm: { label: 'هادئ', mode: 'M', prog: [0, 9, 5, 7] },
+        epic: { label: 'ملحمي', mode: 'm', prog: [0, 8, 3, 10] },
+        hijaz: { label: 'حجاز', mode: 'hijaz', prog: [0, 5, 1, 10] },
+        kurd: { label: 'كرد', mode: 'kurd', prog: [0, 1, 5, 10] },
+        saba: { label: 'صبا', mode: 'saba', prog: [0, 1, 0, 8] }
+    };
+
     var VOICINGS = { triad: 'ثلاثي', seventh: 'سباعي' };
 
-    /* chord tones for the chosen voicing: triad or seventh */
-    function tones(qual, voicing) {
-        var t = CHORD_TONES[qual].slice();
-        if (voicing === 'seventh') t.push(qual === 'm' ? 10 : 11);
-        return t;
+    function scaleOf(mode) { return SCALE[mode] || SCALE.m; }
+
+    /* where a degree sits in the scale, so chords are stacked in thirds of the maqam */
+    function degIndex(mode, semis) {
+        var sc = scaleOf(mode);
+        for (var i = 0; i < 7; i++) if (sc[i] === semis) return i;
+        return 0;
     }
-    function chordName(root, deg, qual, voicing) {
+    /* chord tones as semitones above the chord's own root, all inside the scale */
+    function chordRel(mode, deg, voicing) {
+        var sc = scaleOf(mode), i0 = degIndex(mode, deg), out = [];
+        var base = sc[i0];
+        [0, 2, 4].forEach(function (k) {
+            var j = i0 + k;
+            out.push(sc[j % 7] + 12 * Math.floor(j / 7) - base);
+        });
+        if (voicing === 'seventh') {
+            var j6 = i0 + 6;
+            out.push(sc[j6 % 7] + 12 * Math.floor(j6 / 7) - base);
+        }
+        return out;
+    }
+    function chordPcs(mode, deg, voicing) {
+        return chordRel(mode, deg, voicing).map(function (r) { return (deg + r) % 12; });
+    }
+    function chordName(root, deg, mode, voicing) {
+        var rel = chordRel(mode, deg, voicing);
         var n = (root + deg) % 12;
-        var tail = voicing === 'seventh' ? (qual === 'm' ? '7' : 'maj7') : '';
-        return NAMES[n] + (qual === 'm' ? 'm' : '') + tail;
+        var flats = (mode === 'hijaz' || mode === 'kurd' || mode === 'saba');
+        var name = (flats ? FLATS : NAMES)[n];
+        var third = rel[1] - rel[0], fifth = rel[2] - rel[0];
+        if (third === 3) name += 'm';
+        if (fifth === 6) name += '(b5)';
+        else if (fifth === 8) name += 'aug';
+        if (rel.length > 3) {
+            var sev = rel[3] - rel[0];
+            name += sev === 11 ? 'maj7' : (sev === 10 ? '7' : '');
+        }
+        return name;
     }
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
-    /* the tune: strong beats land on chord tones, weak beats step through the scale */
-    function makeMelody(root, mode, deg, qual, barIndex) {
-        var scale = SCALE[mode];
-        var tones3 = CHORD_TONES[qual];
+    /* the tune: strong beats land on the chord's own notes, weak beats step through the maqam */
+    function makeMelody(root, mode, deg, barIndex) {
+        var scale = scaleOf(mode);
+        var tones3 = chordPcs(mode, deg, 'triad');
         var base = 60 + root;
-        if (barIndex % 2 === 1) base += 2;
         var steps = new Array(16).fill(null);
         var rhythm = [[0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 4, 6, 8, 11, 12, 14], [0, 2, 3, 6, 8, 10, 12, 13], [0, 2, 4, 7, 8, 10, 12, 15]];
         var onsets = pick(rhythm).filter(function () { return Math.random() > 0.18; });
@@ -1399,10 +1447,10 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         return steps;
     }
 
-    /* a second line underneath, mostly chord tones, leaning against the tune */
-    function makeCounter(root, mode, deg, qual, barIndex, melody) {
-        var t3 = CHORD_TONES[qual];
-        var base = 53 + root + (barIndex % 2 === 1 ? 2 : 0);
+    /* a second line underneath, chord notes of the maqam, leaning against the tune */
+    function makeCounter(root, mode, deg, barIndex, melody) {
+        var t3 = chordPcs(mode, deg, 'triad');
+        var base = 48 + root;   /* a whole octave below the tune, so the maqam is kept */
         var steps = new Array(16).fill(null);
         var onsets = [4, 8, 12].filter(function () { return Math.random() > 0.25; });
         if (!onsets.length) onsets = [8];
@@ -1424,11 +1472,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
 
     function newSong(mood, root) {
-        var m = MOODS[mood];
+        var m = MOODS[mood] || MOODS.sad;
         var s = { mood: mood, root: root, mode: m.mode, bpm: 88, voicing: 'triad', counter: true, inst: 'piano', bars: [] };
-        s.bars = m.prog.map(function (p, i) {
-            var mel = makeMelody(root, m.mode, p[0], p[1], i);
-            return { deg: p[0], qual: p[1], melody: mel, line2: makeCounter(root, m.mode, p[0], p[1], i, mel) };
+        s.bars = m.prog.map(function (deg, i) {
+            var mel = makeMelody(root, m.mode, deg, i);
+            return { deg: deg, melody: mel, line2: makeCounter(root, m.mode, deg, i, mel) };
         });
         return s;
     }
@@ -1442,28 +1490,25 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         song.bars.forEach(function (b, bi) {
             var start = t0 + bi * bar;
             var rootMidi = 52 + song.root + b.deg;
-            /* pad: the chord's own tones, root doubled up top */
-            var pv = tones(b.qual, voicing).map(function (iv) { return rootMidi + iv; });
-            pv.push(rootMidi + 12);
-            pv.forEach(function (m, i) {
-                pad(c, dest, start, bar * 0.98, m, i === pv.length - 1 ? 0.035 : 0.05);
+            var rel = chordRel(song.mode, b.deg, voicing);
+            rel.forEach(function (r, i) {
+                pad(c, dest, start, bar * 0.98, rootMidi + r, i === 0 ? 0.05 : 0.045);
             });
-            /* bass walks instead of sitting on the root */
+            pad(c, dest, start, bar * 0.98, rootMidi + 12, 0.035);
+            /* bass walks, and its fifth comes from the maqam, not from a fixed interval */
             var bRoot = rootMidi - 12;
             var nextDeg = song.bars[(bi + 1) % song.bars.length].deg;
             var nextRoot = 52 + song.root + nextDeg - 12;
             bass(c, dest, start, beat * 0.9, bRoot, 0.30);
-            bass(c, dest, start + beat * 1.5, beat * 0.45, bRoot + 7, 0.17);
+            bass(c, dest, start + beat * 1.5, beat * 0.45, bRoot + rel[2], 0.17);
             bass(c, dest, start + beat * 2, beat * 0.9, bRoot, 0.25);
             bass(c, dest, start + beat * 3.5, beat * 0.4, nextRoot + (Math.random() < 0.5 ? -1 : 2), 0.20);
-            /* tune */
             for (var i = 0; i < 16; i++) {
                 if (b.melody[i] == null) continue;
                 var next = 16;
                 for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
                 lead(c, dest, start + i * step, (next - i) * step * 0.95, b.melody[i], 0.16, inst);
             }
-            /* second line */
             if (useCounter && b.line2) {
                 for (var k = 0; k < 16; k++) {
                     if (b.line2[k] == null) continue;
@@ -1500,10 +1545,11 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         song.bars.forEach(function (b, bi) {
             var t0 = bi * barSec;
             var rootMidi = 52 + song.root + b.deg;
-            tones(b.qual, voicing).forEach(function (iv) { note(2, rootMidi + iv, t0, barSec * 0.96, 68); });
+            var rel = chordRel(song.mode, b.deg, voicing);
+            rel.forEach(function (r) { note(2, rootMidi + r, t0, barSec * 0.96, 68); });
             var nextRoot = 52 + song.root + song.bars[(bi + 1) % song.bars.length].deg - 12;
             note(3, rootMidi - 12, t0, beatSec * 0.9, 92);
-            note(3, rootMidi - 5, t0 + beatSec * 1.5, beatSec * 0.45, 58);
+            note(3, rootMidi - 12 + rel[2], t0 + beatSec * 1.5, beatSec * 0.45, 58);
             note(3, rootMidi - 12, t0 + beatSec * 2, beatSec * 0.9, 82);
             note(3, nextRoot - 1, t0 + beatSec * 3.5, beatSec * 0.4, 62);
             for (var i = 0; i < 16; i++) {
@@ -1544,15 +1590,16 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
 
     window.SongEngine = {
         ctx: ctx, schedule: schedule, render: render, newSong: newSong, chordName: chordName,
-        MOODS: MOODS, NAMES: NAMES, VOICINGS: VOICINGS, INSTS: INSTS, tones: tones, toMidi: toMidi,
-        makeMelody: makeMelody, makeCounter: makeCounter, freq: freq
+        MOODS: MOODS, NAMES: NAMES, SCALE: SCALE, VOICINGS: VOICINGS, INSTS: INSTS,
+        chordRel: chordRel, chordPcs: chordPcs, makeMelody: makeMelody, makeCounter: makeCounter,
+        freq: freq, toMidi: toMidi
     };
 })();
 
 (function () {
     'use strict';
     var $ = function (id) { return document.getElementById(id); };
-    var song = null, playing = false, timer = null, playBar = -1;
+    var song = null, playing = false, timer = null;
 
     function drawBars() {
         var wrap = $('bars');
@@ -1563,7 +1610,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             var head = document.createElement('div');
             head.className = 'spread';
             var nm = document.createElement('strong');
-            nm.textContent = SongEngine.chordName(song.root, b.deg, b.qual, song.voicing);
+            nm.textContent = SongEngine.chordName(song.root, b.deg, song.mode, song.voicing);
             var num = document.createElement('span');
             num.className = 'label';
             num.textContent = 'بار ' + (i + 1);
@@ -1598,18 +1645,18 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             bm.type = 'button'; bm.className = 'chip'; bm.textContent = 'بدّل اللحن';
             bm.addEventListener('click', function () {
                 b.melody = makeMelodyFor(i);
-                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, b.qual, i, b.melody);
+                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, i, b.melody);
                 drawBars();
                 if (playing) restart();
             });
             var bc = document.createElement('button');
             bc.type = 'button'; bc.className = 'chip'; bc.textContent = 'بدّل الكورد';
             bc.addEventListener('click', function () {
-                var opts = song.mode === 'm' ? [[0, 'm'], [3, 'M'], [5, 'm'], [7, 'm'], [8, 'M'], [10, 'M']] : [[0, 'M'], [5, 'M'], [7, 'M'], [9, 'm'], [2, 'm'], [4, 'm']];
-                var alt = opts[Math.floor(Math.random() * opts.length)];
-                b.deg = alt[0]; b.qual = alt[1];
+                var sc = SongEngine.SCALE[song.mode] || SongEngine.SCALE.m;
+                var opts = sc.filter(function (d) { return d !== b.deg; });
+                b.deg = opts[Math.floor(Math.random() * opts.length)];
                 b.melody = makeMelodyFor(i);
-                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, b.qual, i, b.melody);
+                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, i, b.melody);
                 drawBars();
                 if (playing) restart();
             });
@@ -1622,7 +1669,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     }
     function makeMelodyFor(i) {
         var b = song.bars[i];
-        return window.SongEngine && SongEngine.makeMelody ? SongEngine.makeMelody(song.root, song.mode, b.deg, b.qual, i) : b.melody;
+        return SongEngine.makeMelody(song.root, song.mode, b.deg, i);
     }
     function restart() { stop(); start(); }
     function start() {
@@ -1638,19 +1685,17 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
         playing = false;
         if (timer) clearInterval(timer), timer = null;
         $('chordPlay').textContent = '▶ شغّل';
-        playBar = -1;
     }
     function exportWav() {
         var st = $('chordState');
-        var was = st.textContent;
         st.textContent = 'بجهّز الملف…';
         SongEngine.render(song).then(function (buf) {
             var blob = window.__voicelib.encodeWav(buf, 0, buf.duration);
             var name = 'melody-' + SongEngine.NAMES[song.root] + '-' + song.bpm + '.wav';
             var file = new File([blob], name, { type: 'audio/wav' });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                navigator.share({ files: [file], title: name }).then(function () { st.textContent = 'اتحمّل: ' + name; }).catch(function () { dl(blob, name, st, was); });
-            } else { dl(blob, name, st, was); }
+                navigator.share({ files: [file], title: name }).then(function () { st.textContent = 'اتحمّل: ' + name; }).catch(function () { dl(blob, name, st); });
+            } else { dl(blob, name, st); }
         }).catch(function () { st.textContent = 'التصدير فشل'; });
     }
     function exportMidi() {
@@ -1666,12 +1711,12 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             dl(blob, name, st);
         }
     }
-    function dl(blob, name, st, was) {
+    function dl(blob, name, st) {
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url; a.download = name; a.rel = 'noopener';
         document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
         st.textContent = 'اتحمّل: ' + name;
     }
 
@@ -1690,11 +1735,12 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             b.addEventListener('click', function () {
                 Array.prototype.forEach.call(document.querySelectorAll('[data-mood]'), function (x) { x.classList.remove('on'); });
                 b.classList.add('on');
-                var voicing = song.voicing, counter = song.counter;
-                song = SongEngine.newSong(b.getAttribute('data-mood'), +$('chordRoot').value);
+                var voicing = song.voicing, counter = song.counter, inst = song.inst;
+                var key = b.getAttribute('data-mood');
+                song = SongEngine.newSong(key, +$('chordRoot').value);
                 song.bpm = +$('chordBpm').value;
-                song.voicing = voicing; song.counter = counter;
-                $('chordKey').textContent = SongEngine.MOODS[b.getAttribute('data-mood')].label;
+                song.voicing = voicing; song.counter = counter; song.inst = inst;
+                $('chordKey').textContent = SongEngine.MOODS[key].label + ' · ٤ بارات';
                 drawBars();
                 if (playing) restart();
             });
@@ -1729,7 +1775,7 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
             song.root = +this.value;
             song.bars.forEach(function (b, i) {
                 b.melody = makeMelodyFor(i);
-                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, b.qual, i, b.melody);
+                b.line2 = SongEngine.makeCounter(song.root, song.mode, b.deg, i, b.melody);
             });
             drawBars();
             if (playing) restart();
@@ -2087,7 +2133,8 @@ window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: rend
     function describe(p) {
         var bits = [];
         if (p.song && window.SongEngine) {
-            bits.push(SongEngine.NAMES[p.song.root] + (p.song.mode === 'm' ? 'm' : '') + ' · ' + p.song.bars.length + ' بار');
+            var mo = SongEngine.MOODS[p.song.mood];
+            bits.push((mo ? mo.label + ' ' : '') + SongEngine.NAMES[p.song.root] + ' · ' + p.song.bars.length + ' بار');
         }
         if (p.beat) bits.push(p.beat.bpm + ' نبضة · ' + p.beat.bars + ' بار إيقاع');
         return bits.join(' · ');
