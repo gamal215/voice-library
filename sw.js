@@ -1,5 +1,5 @@
 /* Offline shell for the voice library. Network first, cache fallback. */
-var CACHE = 'voicelib-v1';
+var CACHE = 'voicelib-v2';
 var FILES = ['./', './index.html'];
 
 self.addEventListener('install', function (e) {
