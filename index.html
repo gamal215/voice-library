@@ -819,7 +819,7 @@ function stopPlayback(){
 }
 
 /* ---------- WAV encode ---------- */
-function encodeWav(buffer, start, end){
+function encodeWav(buffer, start, end, target){
   var sr = buffer.sampleRate;
   var s0 = Math.max(0, Math.floor(start*sr));
   var s1 = Math.min(buffer.length, Math.floor(end*sr));
@@ -830,6 +830,8 @@ function encodeWav(buffer, start, end){
     var d = buffer.getChannelData(c);
     for(var i=0;i<len;i++) mix[i] += d[s0+i]/nch;
   }
+  if(target){ var pk2 = 0; for(var q=0;q<len;q++){ var a2 = mix[q] < 0 ? -mix[q] : mix[q]; if(a2 > pk2) pk2 = a2; }
+    if(pk2 > 0.001){ var g2 = target / pk2; for(var q2=0;q2<len;q2++) mix[q2] *= g2; } }
   var ab = new ArrayBuffer(44 + len*2), v = new DataView(ab);
   function str(off,s){ for(var i=0;i<s.length;i++) v.setUint8(off+i, s.charCodeAt(i)); }
   str(0,'RIFF'); v.setUint32(4, 36+len*2, true); str(8,'WAVE'); str(12,'fmt ');
@@ -1220,11 +1222,14 @@ var G2P = (function () {
 
     function text(txt) {
         var clean = String(txt || '').replace(/[\u0640]/g, ' ');
-        var parts = clean.split(/[^\u0621-\u064A\u0671\u064B-\u0652]+/);
-        var sylls = [], missing = {};
-        parts.forEach(function (w) {
-            if (!w) return;
-            syllabify(parseWord(w, missing)).forEach(function (s) { sylls.push(s); });
+        var lines = clean.split(/\r?\n/), sylls = [], missing = {};
+        lines.forEach(function (line) {
+            var before = sylls.length;
+            line.split(/[^\u0621-\u064A\u0671\u064B-\u0652]+/).forEach(function (w) {
+                if (!w) return;
+                syllabify(parseWord(w, missing)).forEach(function (s) { sylls.push(s); });
+            });
+            if (sylls.length > before) sylls[sylls.length - 1].lineEnd = 1;
         });
         return { sylls: sylls, missing: Object.keys(missing) };
     }
@@ -2899,7 +2904,7 @@ if (typeof module !== 'undefined') module.exports = SING;
     function download(rec, st) {
         st.textContent = 'بجهّز الأغنية…';
         renderPiece(rec).then(function (res) {
-            var blob = window.__voicelib.encodeWav(res.buf, 0, res.buf.duration);
+            var blob = window.__voicelib.encodeWav(res.buf, 0, res.buf.duration, 0.89);
             var name = safeName(rec.name) + '.wav';
             var file = new File([blob], name, { type: 'audio/wav' });
             var done = function () {
@@ -3518,8 +3523,10 @@ if (typeof module !== 'undefined') module.exports = SING;
     function sungSylls(txt) {
         var s = String(txt == null ? ((document.getElementById('singLyrics') || {}).value || '') : txt).trim();
         if (!s) return [];
-        var out = [], words = s.replace(/[\u0640]/g, ' ').split(/[^\u0621-\u064A\u0671\u064B-\u0652]+/);
-        words.forEach(function (w) {
+        var out = [], lines = s.replace(/[\u0640]/g, ' ').split(/\r?\n/);
+        lines.forEach(function (line) {
+        var before = out.length;
+        line.split(/[^\u0621-\u064A\u0671\u064B-\u0652]+/).forEach(function (w) {
             if (!w) return;
             var letters = [], i, ch, code;
             for (i = 0; i < w.length; i++) {
@@ -3543,6 +3550,8 @@ if (typeof module !== 'undefined') module.exports = SING;
                 pend = c;
             });
             if (pend) out.push({ on: pend, v: 'a' });
+        });
+        if (out.length > before) out[out.length - 1].lineEnd = 1;
         });
         return out;
     }
@@ -3629,19 +3638,20 @@ if (typeof module !== 'undefined') module.exports = SING;
         var useMine = opts.voice === 'mine';
         /* الكلام المكتوب: كل مقطع بياخد حرفه من اللي مسجّله، والباقي بيمدّ آخر حرف */
         var sylls = useMine ? sungSylls() : [];
-        var si = 0, heldKey = 'a';
+        var si = 0, heldKey = 'a', lineShift = 0;
         var oct = useMine ? octShift(song) * 12 : 0;
         if (!useMine) { var cv = oc.createConvolver(); cv.buffer = reverbOf(oc, 1.3); var wet = oc.createGain(); wet.gain.value = 0.38; master.connect(cv); cv.connect(wet); wet.connect(oc.destination); }
         var vowelKeys = VOW.filter(function (v) { return v.k === 'a' || v.k === 'i' || v.k === 'u' || v.k === 'e' || v.k === 'o'; }).map(function (v) { return v.k; });
         song.bars.forEach(function (b, bi) {
             var t0 = 0.15 + bi * beat * 4;
             var prev = 0, vi = 0, lastOnset = -99;
+            var shift = lineShift;
             for (var i = 0; i < 16; i++) {
                 if (b.melody[i] == null) continue;
                 var gapFromPrev = i - lastOnset;
                 var next = 16;
                 for (var j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
-                var t = t0 + i * step;
+                var t = t0 + i * step + shift;
                 var d = Math.max(0.14, (next - i) * step * 0.95);
                 if (useMine) {
                     var syl = sylls.length ? (sylls[si] || null) : null;
@@ -3663,7 +3673,11 @@ if (typeof module !== 'undefined') module.exports = SING;
                     }
                     var s = store[key];
                     if (!s) { s = store.a || store.i || store.u || store.e || store.o; }
-                    if (s) prev = singNote(oc, master, t, d, b.melody[i] + oct, s, prev, gapFromPrev === 1, next - i);
+                    /* آخر مقطع في السطر: نفس قصير عشان ياخد نفسه قبل السطر اللي بعده */
+                    var isLineEnd = !!(syl && syl.lineEnd);
+                    var dd = isLineEnd ? Math.max(0.12, d - 0.18) : d;
+                    if (isLineEnd && shift < 1) { shift += 0.08; lineShift = shift; }
+                    if (s) prev = singNote(oc, master, t, dd, b.melody[i] + oct, s, prev, !isLineEnd && gapFromPrev === 1, next - i);
                     lastOnset = i;
                 } else {
                     prev = synthNote(oc, master, t, d, b.melody[i], opts.vowel, prev, gapFromPrev >= 2);
@@ -3671,6 +3685,7 @@ if (typeof module !== 'undefined') module.exports = SING;
                 }
             }
         });
+        try { window.__dbgMine = { sylls: sylls.length, ends: sylls.filter(function (x) { return x.lineEnd; }).length, shift: lineShift, useMine: useMine }; } catch (e) { }
         return oc.startRendering();
     }
 
@@ -3812,7 +3827,7 @@ if (typeof module !== 'undefined') module.exports = SING;
                 return voc;
             });
         }).then(function (outBuf) {
-            var blob = window.__voicelib.encodeWav(outBuf, 0, outBuf.duration);
+            var blob = window.__voicelib.encodeWav(outBuf, 0, outBuf.duration, 0.89);
             var name = fileName((document.getElementById('prjName') || {}).value || 'الغنا');
             window.__voicelib.handoff(blob, name, 'audio/wav');
             say('اتنزّل: ' + name + ' · ' + Math.round(outBuf.duration) + ' ثانية' + (opts.mix ? ' · مع الموسيقى' : ' · صوت لوحده'));
@@ -3951,15 +3966,16 @@ if (typeof module !== 'undefined') module.exports = SING;
         }
         /* الكلام -> مقاطع -> نغمات اللحن */
         function toNotes(song, sylls) {
-            var beat = 60 / song.bpm, step = beat / 4, notes = [], si = 0;
+            var beat = 60 / song.bpm, step = beat / 4, notes = [], si = 0, shift = 0;
             song.bars.forEach(function (b, bi) {
                 var t0 = 0.15 + bi * beat * 4, i, j;
                 for (i = 0; i < 16; i++) {
                     if (b.melody[i] == null) continue;
                     var next = 16;
                     for (j = i + 1; j < 16; j++) { if (b.melody[j] != null) { next = j; break; } }
-                    var t = t0 + i * step, d = Math.max(0.14, (next - i) * step * 0.95);
+                    var t = t0 + i * step + shift, d = Math.max(0.14, (next - i) * step * 0.95);
                     var s = sylls[si] || null;
+                    if (s && s.lineEnd) { d = Math.max(0.12, d - 0.18); if (shift < 1) shift += 0.08; }
                     if (s) si++;
                     if (s) notes.push({ t: t, dur: d, midi: b.melody[i], on: s.on, vow: s.vow, coda: s.coda });
                     else {
@@ -3968,6 +3984,7 @@ if (typeof module !== 'undefined') module.exports = SING;
                     }
                 }
             });
+            try { window.__dbg = { lineEnds: sylls.filter(function (x) { return x.lineEnd; }).length, shift: shift, notes: notes.length }; } catch (e) { }
             return { notes: notes, used: si };
         }
         /* الريكفرب + التطبيع على ‎-1 dBFS */
@@ -4010,7 +4027,7 @@ if (typeof module !== 'undefined') module.exports = SING;
             var nn = toNotes(song, g.sylls);
             if (!nn.notes.length) { say('مفيش نغمات في اللحن.'); return Promise.reject(new Error('no notes')); }
             var dropped = g.sylls.length - nn.used;
-            var key = hash([txt, song.bpm, JSON.stringify(song.bars.map(function (b) { return b.melody; })), 'v3'].join('|'));
+            var key = hash([txt, song.bpm, JSON.stringify(song.bars.map(function (b) { return b.melody; })), 'v4'].join('|'));
             return cget(key).then(function (hit) {
                 if (hit) { say('جاهز من المخزن.'); return shape(hit, 22050); }
                 say('بجهّز الصوت…');
@@ -4065,7 +4082,7 @@ if (typeof module !== 'undefined') module.exports = SING;
             }
             hint();
         }
-        return { render: render, init: init, hint: hint, toNotes: toNotes, setVoice: setVoice };
+        return { render: render, init: init, hint: hint, toNotes: toNotes, setVoice: setVoice, sylls: sungSylls };
     })();
     function renderWords(song) { return WD.render(song); }
 
