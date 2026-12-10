@@ -2827,6 +2827,7 @@ if (typeof module !== 'undefined') module.exports = SING;
         var L = out.getChannelData(0), R = out.getChannelData(1), i;
         function add(buf, gain, loopLen) {
             if (!buf) return;
+            buf = (window.SingUI && SingUI.resampleTo) ? SingUI.resampleTo(buf, SR) : buf;
             var bl = buf.getChannelData(0);
             var br = buf.numberOfChannels > 1 ? buf.getChannelData(1) : bl;
             var len = buf.length;
@@ -3629,7 +3630,8 @@ if (typeof module !== 'undefined') module.exports = SING;
     }
     /* مخرج الغنا: صوت لوحده أو مع اللحن والإيقاع، في ملف واحد متوازن */
     function polish(buf) {
-        var oc = new OfflineAudioContext(2, Math.ceil((buf.duration + 0.35) * SR), SR);
+        var psr = buf.sampleRate || SR;
+        var oc = new OfflineAudioContext(2, Math.ceil((buf.duration + 0.35) * psr), psr);
         var cv = oc.createConvolver(); cv.buffer = reverbOf(oc, 1.15);
         var wet = oc.createGain(); wet.gain.value = 0.16;
         var dry = oc.createGain(); dry.gain.value = 1;
@@ -3639,7 +3641,23 @@ if (typeof module !== 'undefined') module.exports = SING;
         var s = oc.createBufferSource(); s.buffer = b; s.connect(dry); s.start(0);
         return oc.startRendering();
     }
+    function resampleTo(buf, sr) {
+        if (!buf || buf.sampleRate === sr) return buf;
+        var n = Math.ceil(buf.length * sr / buf.sampleRate);
+        var out = new AudioBuffer({ numberOfChannels: buf.numberOfChannels, length: n, sampleRate: sr });
+        var ratio = buf.sampleRate / sr;
+        for (var c = 0; c < buf.numberOfChannels; c++) {
+            var src = buf.getChannelData(c), dst = out.getChannelData(c), i, x, i0, f;
+            for (i = 0; i < n; i++) {
+                x = i * ratio; i0 = Math.floor(x); f = x - i0;
+                dst[i] = i0 + 1 < src.length ? src[i0] * (1 - f) + src[i0 + 1] * f : src[Math.min(i0, src.length - 1)];
+            }
+        }
+        return out;
+    }
     function mixVocal(songBuf, vocalBuf, vGain) {
+        if (vocalBuf) vocalBuf = resampleTo(vocalBuf, SR);
+        if (songBuf) songBuf = resampleTo(songBuf, SR);
         var n = Math.max(songBuf ? songBuf.length : 0, vocalBuf ? vocalBuf.length : 0);
         if (!n) return Promise.resolve(null);
         var out = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: SR });
@@ -3956,7 +3974,7 @@ if (typeof module !== 'undefined') module.exports = SING;
             if (o.oct != null) { opts.oct = o.oct; if ($('singOct')) $('singOct').value = String(o.oct); }
         },
         hasVoice: function () { return Object.keys(store).length > 0; },
-        pitchOf: pitchOf,
+        pitchOf: pitchOf, resampleTo: resampleTo,
         mixVocal: mixVocal,
         polish: polish
     };
