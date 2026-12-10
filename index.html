@@ -2851,6 +2851,10 @@ if (typeof module !== 'undefined') module.exports = SING;
             var k = 0.89 / pk;
             for (i = 0; i < n; i++) { L[i] *= k; R[i] *= k; }
             pk = 0.89;
+        } else if (pk > 0.02 && pk < 0.85) {
+            var k2 = Math.min(0.89 / pk, 3);
+            for (i = 0; i < n; i++) { L[i] *= k2; R[i] *= k2; }
+            pk = pk * k2;
         }
         return { buf: out, peak: pk, seconds: n / SR };
     }
@@ -3786,6 +3790,7 @@ if (typeof module !== 'undefined') module.exports = SING;
         var pk = 0, v;
         for (i = 0; i < n; i++) { v = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (v > pk) pk = v; }
         if (pk > 0.89) { var k2 = 0.89 / pk; for (i = 0; i < n; i++) { L[i] *= k2; R[i] *= k2; } }
+        else if (pk > 0.02 && pk < 0.85) { var k3 = Math.min(0.89 / pk, 3); for (i = 0; i < n; i++) { L[i] *= k3; R[i] *= k3; } }
         return Promise.resolve(out);
     }
     function fileName(base) {

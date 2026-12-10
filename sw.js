@@ -1,5 +1,5 @@
 /* Offline shell: serve from cache first, so the studio opens instantly on weak coverage. */
-var CACHE = 'voicelib-v5';
+var CACHE = 'voicelib-v6';
 var FILES = ['./', './index.html'];
 
 self.addEventListener('install', function (e) {
