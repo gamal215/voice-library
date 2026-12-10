@@ -1,5 +1,5 @@
-/* Offline shell for the voice library. Network first, cache fallback. */
-var CACHE = 'voicelib-v2';
+/* Offline shell: serve from cache first, so the studio opens instantly on weak coverage. */
+var CACHE = 'voicelib-v3';
 var FILES = ['./', './index.html'];
 
 self.addEventListener('install', function (e) {
@@ -15,13 +15,17 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
     if (e.request.method !== 'GET') return;
+    var req = e.request;
     e.respondWith(
-        fetch(e.request).then(function (res) {
-            var copy = res.clone();
-            caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
-            return res;
-        }).catch(function () {
-            return caches.match(e.request).then(function (hit) { return hit || caches.match('./index.html'); });
+        caches.match(req, { ignoreSearch: true }).then(function (hit) {
+            var net = fetch(req).then(function (res) {
+                if (res && res.ok) {
+                    var copy = res.clone();
+                    caches.open(CACHE).then(function (c) { c.put(req, copy); });
+                }
+                return res;
+            }).catch(function () { return hit || caches.match('./index.html'); });
+            return hit || net;
         })
     );
 });

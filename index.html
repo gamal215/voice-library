@@ -260,6 +260,17 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
         </select>
       </span>
     </div>
+    <div class="brow" id="singOctWrap">
+      <span class="blab">الطبقة</span>
+      <span class="bctl">
+        <select id="singOct">
+          <option value="auto" selected>تلقائي — على طبقة صوتك</option>
+          <option value="0">زي اللحن بالظبط</option>
+          <option value="-1">أوطى أوكتاف</option>
+          <option value="-2">أوطى أوكتافين</option>
+        </select>
+      </span>
+    </div>
     <div class="hidden" id="singLyricsWrap" style="margin-top:10px">
       <div class="blab" style="margin-bottom:6px">الكلام اللي هيتغنى</div>
       <style>
@@ -273,12 +284,14 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
     <div class="chips" style="margin-top:12px">
       <button class="chip on" type="button" id="singLegato">وصّل النغمات</button>
       <button class="chip on" type="button" id="singVib">فبراتو</button>
+      <button class="chip on" type="button" id="singMix">مع الموسيقى</button>
     </div>
     <div class="actions" style="margin-top:12px">
       <button class="btn primary" type="button" id="singPlay">▶ غنّي</button>
       <button class="btn" type="button" id="singExport">⤓ نزّل الغنا</button>
     </div>
     <p class="label" id="singState" style="margin-top:10px"></p>
+    <p class="note" style="margin-top:6px">«نزّل الغنا» بينزّل ملف واحد فيه الغنا مع اللحن والإيقاع، جاهز يتفتح على التليفون. من غير الموسيقى، الصوت لوحده.</p>
   </div>
 </div>
 
@@ -419,7 +432,7 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
       <strong>المشروع</strong>
       <span class="label" id="prjCount">—</span>
     </div>
-    <p class="note" style="margin-top:8px">المشروع بيحفظ الإيقاع والكوردات واللحن مع بعض باسم واحد. تفتحه بعدين تلاقيه زي ما سيبته، وتنزّله أغنية واحدة باسمه.</p>
+    <p class="note" style="margin-top:8px">المشروع بيحفظ الأغنية كلها باسم واحد: الإيقاع، والكوردات واللحن، والكلام اللي كتبته، وصوت الغنا. تفتحه بعدين تلاقيه زي ما سيبته، وتنزّله أغنية واحدة.</p>
     <div class="brow" style="margin-top:10px">
       <span class="blab">الاسم</span>
       <span class="bctl"><input type="text" id="prjName" placeholder="اسم المشروع" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit"></span>
@@ -1042,12 +1055,35 @@ function handoff(blob, name, type, note){
   download(blob, name);
   toast(msg);
 }
-/* a file name that survives being sent on: no bidi marks, no Arabic-Indic digits, no path characters */
+/* أسماء الملفات: كروم بيرمي الاسم العربي ويحفظ الملف باسم «download» من غير امتداد،
+   والملف ده مش بيتفتح في مشغّل الموسيقى. فبنكتب الاسم بحروف لاتينية. */
+var AR2LAT = {
+  '\u0627':'a','\u0623':'a','\u0625':'e','\u0622':'a','\u0671':'a','\u0628':'b','\u062a':'t','\u062b':'th',
+  '\u062c':'j','\u062d':'h','\u062e':'kh','\u062f':'d','\u0630':'dh','\u0631':'r','\u0632':'z','\u0633':'s',
+  '\u0634':'sh','\u0635':'s','\u0636':'d','\u0637':'t','\u0638':'z','\u0639':'','\u063a':'gh','\u0641':'f',
+  '\u0642':'q','\u0643':'k','\u0644':'l','\u0645':'m','\u0646':'n','\u0647':'h','\u0648':'w','\u064a':'y',
+  '\u0649':'a','\u0629':'a','\u0621':'','\u0624':'','\u0626':'','\u067e':'p','\u0686':'ch','\u0698':'zh',
+  '\u06a4':'v','\u06af':'g'
+};
+function latinName(s){
+  var src = String(s||''), out = '', i, ch, code;
+  for(i=0;i<src.length;i++){
+    ch = src.charAt(i);
+    if(AR2LAT.hasOwnProperty(ch)){ out += AR2LAT[ch]; continue; }
+    code = ch.charCodeAt(0);
+    if(code >= 0x064B && code <= 0x0652) continue;   /* التشكيل */
+    if(ch === '\u0640') continue;                    /* التطويل */
+    if(/[A-Za-z0-9]/.test(ch)){ out += ch; continue; }
+    if(ch === ' ' || ch === '-' || ch === '_' || ch === '.'){ out += '-'; continue; }
+  }
+  return out.replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,40);
+}
+/* a file name that survives being sent on: latin letters only, no path characters, always with an extension */
 function safeName(s){
-  return String(s||'').replace(/[\u200e\u200f\u061c\u202a-\u202e]/g,'')
+  var base = latinName(String(s||'').replace(/[\u200e\u200f\u061c\u202a-\u202e]/g,'')
     .replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0)-0x0660); })
-    .replace(/[\u06f0-\u06f9]/g, function(c){ return String(c.charCodeAt(0)-0x06f0); })
-    .replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,40) || 'voice';
+    .replace(/[\u06f0-\u06f9]/g, function(c){ return String(c.charCodeAt(0)-0x06f0); }));
+  return base || 'voice';
 }
 function download(blob, name){
   var url = URL.createObjectURL(blob);
@@ -1099,7 +1135,8 @@ document.addEventListener('visibilitychange', function(){ if(document.hidden){ s
 
 bindDrag();
 render();
-window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: render, ed: ed, safeName: safeName };
+window.__voicelib = { openEditor: openEditor, encodeWav: encodeWav, render: render, ed: ed, safeName: safeName,
+  handoff: handoff, download: download };
 })();
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
@@ -2763,6 +2800,9 @@ if (typeof module !== 'undefined') module.exports = SING;
             bits.push((mo ? mo.label + ' ' : '') + SongEngine.NAMES[p.song.root] + ' · ' + p.song.bars.length + ' بار');
         }
         if (p.beat) bits.push(p.beat.bpm + ' نبضة · ' + p.beat.bars + ' بار إيقاع');
+        var words = String(p.lyrics || '').split(/\s+/).filter(function (w) { return w.length > 1; }).length;
+        if (words) bits.push('غنا · ' + words + ' كلمة');
+        if (p.reps > 1) bits.push(p.reps + ' مرات');
         return bits.join(' · ');
     }
 
@@ -2774,13 +2814,15 @@ if (typeof module !== 'undefined') module.exports = SING;
     }
 
     function safeName(n) {
-        var s = (n || 'مشروع').replace(/[\\/:*?"<>|]+/g, '-').trim();
-        return (s || 'مشروع').slice(0, 60);
+        if (window.__voicelib && window.__voicelib.safeName) return window.__voicelib.safeName(n) || 'song';
+        var s = (n || 'song').replace(/[\\/:*?"<>|]+/g, '-').trim();
+        return (s || 'song').slice(0, 60);
     }
 
     /* one pass: tune on top, beat underneath, second line already inside the tune */
-    function mix(beatBuf, songBuf, beatLoopSeconds) {
-        var n = Math.ceil((Math.max(songBuf ? songBuf.duration : 0, beatBuf ? beatBuf.duration : 0) + 0.3) * SR);
+    function mix(beatBuf, songBuf, beatLoopSeconds, vocalBuf) {
+        var n = Math.ceil((Math.max(songBuf ? songBuf.duration : 0, beatBuf ? beatBuf.duration : 0,
+            vocalBuf ? vocalBuf.duration : 0) + 0.3) * SR);
         var out = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: SR });
         var L = out.getChannelData(0), R = out.getChannelData(1), i;
         function add(buf, gain, loopLen) {
@@ -2798,6 +2840,7 @@ if (typeof module !== 'undefined') module.exports = SING;
         }
         add(songBuf, 0.85, 0);
         add(beatBuf, 0.5, beatLoopSeconds ? Math.max(1, Math.round(beatLoopSeconds * SR)) : 0);
+        add(vocalBuf, 1.05, 0);
         var pk = 0;
         for (i = 0; i < n; i++) {
             var a = Math.max(Math.abs(L[i]), Math.abs(R[i]));
@@ -2813,9 +2856,10 @@ if (typeof module !== 'undefined') module.exports = SING;
 
     function renderPiece(rec) {
         var beat = rec.beat, song = rec.song;
-        if (song && repeats > 1) {
+        var reps = rec.reps || repeats;
+        if (song && reps > 1) {
             var bars = [];
-            for (var r = 0; r < repeats; r++) bars = bars.concat(song.bars);
+            for (var r = 0; r < reps; r++) bars = bars.concat(song.bars);
             song = { mood: song.mood, root: song.root, mode: song.mode, bpm: song.bpm,
                      voicing: song.voicing, counter: song.counter, inst: song.inst, bars: bars };
         }
@@ -2826,10 +2870,23 @@ if (typeof module !== 'undefined') module.exports = SING;
             ? BeatEngine.render(beat.pat, beat.fill, beat.bpm, beat.swing, beat.bars, 0, beat.vary ? beat.patB : null)
             : Promise.resolve(null);
         var s = (song && window.SongEngine) ? SongEngine.render(song) : Promise.resolve(null);
-        return Promise.all([b, s]).then(function (r) {
+        /* الغنا جزء من الأغنية: بيتعمل من الحروف المسجّلة على نفس اللحن */
+        var prev = null, v = null;
+        if (song && rec.sing && window.SingUI && SingUI.hasVoice && SingUI.hasVoice()) {
+            var lyr = rec.lyrics != null ? rec.lyrics : (SingUI.lyrics ? SingUI.lyrics() : '');
+            if (String(lyr || '').trim()) {
+                prev = { opts: SingUI.getOpts(), lyrics: SingUI.lyrics() };
+                SingUI.setOpts(rec.sing);
+                SingUI.setLyrics(lyr);
+                v = SingUI.render(song).then(function (buf) { return SingUI.polish(buf); });
+            }
+        }
+        function restore() { if (prev) { SingUI.setOpts(prev.opts); SingUI.setLyrics(prev.lyrics); } }
+        return Promise.all([b, s, v || Promise.resolve(null)]).then(function (r) {
+            restore();
             var loop = beat ? beat.bars * 60 / beat.bpm * 4 : 0;
-            return mix(r[0], r[1], loop);
-        });
+            return mix(r[0], r[1], loop, r[2]);
+        }, function (err) { restore(); throw err; });
     }
 
     function download(rec, st) {
@@ -2841,6 +2898,7 @@ if (typeof module !== 'undefined') module.exports = SING;
             var done = function () {
                 st.textContent = 'اتنزّل: ' + name + ' · ' + Math.round(res.seconds) + ' ثانية';
             };
+            st.textContent = 'بجهّز الأغنية…';
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
                 navigator.share({ files: [file], title: name }).then(done).catch(function () { dl(blob, name, st, done); });
             } else {
@@ -2861,7 +2919,10 @@ if (typeof module !== 'undefined') module.exports = SING;
         return {
             name: ($('prjName').value || '').trim() || ('مشروع ' + arDay(new Date())),
             beat: (window.BeatUI && BeatUI.getState) ? BeatUI.getState() : null,
-            song: (window.ChordUI && ChordUI.getSong) ? ChordUI.getSong() : null
+            song: (window.ChordUI && ChordUI.getSong) ? ChordUI.getSong() : null,
+            lyrics: (window.SingUI && SingUI.lyrics) ? SingUI.lyrics() : '',
+            sing: (window.SingUI && SingUI.getOpts) ? SingUI.getOpts() : null,
+            reps: repeats
         };
     }
 
@@ -2893,8 +2954,20 @@ if (typeof module !== 'undefined') module.exports = SING;
             open.addEventListener('click', function () {
                 if (window.BeatUI && p.beat) BeatUI.setState(p.beat);
                 if (window.ChordUI && p.song) ChordUI.setSong(p.song);
-                $('prjState').textContent = 'اتفتح: ' + p.name;
+                if (window.SingUI) {
+                    if (p.lyrics != null && SingUI.setLyrics) SingUI.setLyrics(p.lyrics);
+                    if (p.sing && SingUI.setOpts) SingUI.setOpts(p.sing);
+                }
+                repeats = p.reps || 1;
+                Array.prototype.forEach.call(document.querySelectorAll('[data-rep]'), function (x) {
+                    x.classList.toggle('on', +x.getAttribute('data-rep') === repeats);
+                });
                 $('prjName').value = p.name;
+                var back = [];
+                if (p.lyrics && String(p.lyrics).trim()) back.push('كلام');
+                if (p.sing && window.SingUI && SingUI.hasVoice && SingUI.hasVoice()) back.push('غنا');
+                else if (p.sing) back.push('غنا (سجّل حروفك من تاب الغنا)');
+                $('prjState').textContent = 'اتفتح: ' + p.name + (back.length ? ' · رجع معاه ' + back.join(' و') : '');
                 if (window.LyricUI && LyricUI.stop) LyricUI.stop();
             });
             var ex = document.createElement('button');
@@ -2922,7 +2995,8 @@ if (typeof module !== 'undefined') module.exports = SING;
 
     function save() {
         var c = current();
-        var rec = { id: uid(), name: c.name, at: Date.now(), beat: c.beat, song: c.song };
+        var rec = { id: uid(), name: c.name, at: Date.now(), beat: c.beat, song: c.song,
+            lyrics: c.lyrics, sing: c.sing, reps: c.reps };
         $('prjState').textContent = 'بحفظ…';
         put(rec).then(function () {
             $('prjState').textContent = 'اتحفظ: ' + c.name;
@@ -3009,7 +3083,35 @@ if (typeof module !== 'undefined') module.exports = SING;
     var rec = { mr: null, stream: null, chunks: [], key: null, ana: null, raf: 0 };
     var liveCtx = null;
     var playing = null;
-    var opts = { legato: true, vib: true, voice: 'mine', vowel: 'a' };
+    var opts = { legato: true, vib: true, voice: 'mine', vowel: 'a', mix: true, oct: 'auto' };
+
+    /* طبقة الغنا: اللحن بيتولّد في منطقة عالية، وصوت جمال مسجّل أوطى منها بكتير.
+       من غير ما ننزّله أوكتافات، الحروف بتتشغّل بسرعة ٢-٣ أضعاف فتبقى صوت عصفور.
+       فبننزّل اللحن أوكتافات كاملة (نفس المقام) لحد ما يقع على طبقة صوته. */
+    function medianF0() {
+        var ks = ['a', 'i', 'u', 'e', 'o'], v = [];
+        ks.forEach(function (k) { if (store[k] && store[k].f0) v.push(store[k].f0); });
+        if (!v.length) return 0;
+        v.sort(function (a, b) { return a - b; });
+        return v[v.length >> 1];
+    }
+    function autoOct(song) {
+        var f0 = medianF0();
+        if (!f0) return 0;
+        var ms = [];
+        song.bars.forEach(function (b) { b.melody.forEach(function (m) { if (m != null) ms.push(m); }); });
+        if (!ms.length) return 0;
+        ms.sort(function (a, b) { return a - b; });
+        var med = ms[ms.length >> 1];
+        var home = 69 + 12 * Math.log(f0 / 440) / Math.LN2 + 2;
+        var sh = Math.round((home - med) / 12);
+        return Math.max(-2, Math.min(1, sh));
+    }
+    function octShift(song) {
+        if (opts.oct === 'auto' || opts.oct == null) return autoOct(song);
+        var n = +opts.oct;
+        return isFinite(n) ? n : 0;
+    }
 
     function lc() { if (!liveCtx) liveCtx = new (window.AudioContext || window.webkitAudioContext)(); if (liveCtx.state === 'suspended') liveCtx.resume(); return liveCtx; }
 
@@ -3066,18 +3168,68 @@ if (typeof module !== 'undefined') module.exports = SING;
         rms = Math.sqrt(rms / Math.max(1, out.length));
         return { data: out, peak: pk, rms: rms };
     }
-    function pitchOf(d, sr) {
-        var mid = Math.floor(d.length / 2), n = Math.min(Math.floor(sr * 0.4), Math.floor(d.length / 2));
-        var a = d.subarray(Math.max(0, mid - n / 2), Math.max(1, mid + n / 2));
-        var lo = Math.floor(sr / 500), hi = Math.floor(sr / 70), best = -1, bestLag = 0;
-        for (var lag = lo; lag <= hi; lag++) {
-            var s = 0, e = 0;
-            for (var i = 0; i + lag < a.length; i++) { s += a[i] * a[i + lag]; e += a[i] * a[i]; }
-            var v = e > 0 ? s / e : 0;
-            if (v > best) { best = v; bestLag = lag; }
+    /* النغمة الأساسية: YIN على كذا جزء من المقطع، والوسيط بتاعهم.
+       الفرق عن الطريقة القديمة إن الڤيبراتو والصوت اللي فيه همهمات مابيغلّطوهاش،
+       والأوكتاڤ الغلط بيتصلّح، فالصوت بيتغنى على النغمة الصح. */
+    function yinFrame(d, s0, w, sr) {
+        var lo = Math.max(2, Math.floor(sr / 800)), hi = Math.floor(sr / 65);
+        if (hi > w - 1) hi = w - 1;
+        if (hi <= lo + 2) return 0;
+        var cm = new Float32Array(hi + 1), cum = 0, lag, i, sum, diff;
+        cm[0] = 1;
+        for (lag = 1; lag <= hi; lag++) {
+            sum = 0;
+            for (i = 0; i < w - lag; i++) { diff = d[s0 + i] - d[s0 + i + lag]; sum += diff * diff; }
+            cum += sum;
+            cm[lag] = cum > 0 ? (sum * lag) / cum : 1;
         }
-        if (best < 0.3 || !bestLag) return 0;
-        return sr / bestLag;
+        var best = -1, th = 0.16;
+        for (lag = lo; lag <= hi; lag++) {
+            if (cm[lag] < th) {
+                while (lag + 1 <= hi && cm[lag + 1] < cm[lag]) lag++;
+                best = lag;
+                break;
+            }
+        }
+        if (best < 0) {
+            var m = 1e9;
+            for (lag = lo; lag <= hi; lag++) { if (cm[lag] < m) { m = cm[lag]; best = lag; } }
+            if (best < 0 || m > 0.5) return 0;
+        }
+        var y0 = best > 1 ? cm[best - 1] : cm[best], y1 = cm[best], y2 = best + 1 <= hi ? cm[best + 1] : cm[best];
+        var den = 2 * (2 * y1 - y0 - y2);
+        var shift = den !== 0 ? (y2 - y0) / den : 0;
+        if (shift > 1 || shift < -1) shift = 0;
+        var T = best + shift;
+        if (!(T > 0)) return 0;
+        return { f: sr / T, c: Math.max(0, Math.min(1, 1 - y1)) };
+    }
+    function pitchOf(d, sr) {
+        var n = d.length;
+        if (n < sr * 0.06) return { f: 0, c: 0 };
+        var w = Math.min(Math.floor(sr * 0.07), Math.floor(n / 2));
+        var ests = [], i, part, s0, r;
+        for (i = 0; i < 5; i++) {
+            part = Math.floor(n * (0.18 + 0.64 * (i / 4)));
+            s0 = Math.max(0, Math.min(n - w, part - (w >> 1)));
+            r = yinFrame(d, s0, w, sr);
+            if (r && r.f > 65 && r.f < 900 && r.c > 0.15) ests.push(r);
+        }
+        if (!ests.length) return { f: 0, c: 0 };
+        ests.sort(function (a, b) { return a.f - b.f; });
+        var med = ests[ests.length >> 1].f;
+        /* لو جزء طلع أوكتاڤ بعيد، نقرّبه لعيلة الوسيط */
+        var keep = [];
+        for (i = 0; i < ests.length; i++) {
+            var f = ests[i].f;
+            while (f > med * 1.55) f /= 2;
+            while (f < med / 1.55) f *= 2;
+            if (Math.abs(Math.log(f / med)) < 0.25) keep.push(f);
+        }
+        if (!keep.length) keep.push(med);
+        keep.sort(function (a, b) { return a - b; });
+        var conf = keep.length / ests.length;
+        return { f: keep[keep.length >> 1], c: conf };
     }
 
     /* ---- التسجيل ---- */
@@ -3138,8 +3290,8 @@ if (typeof module !== 'undefined') module.exports = SING;
             var d = buf.getChannelData(0);
             var tr = trim(d, buf.sampleRate);
             if (!tr) { setRowState(key, 'مفيش صوت — جرّب تاني', 'bad'); return; }
-            var f0 = pitchOf(tr.data, buf.sampleRate);
-            var s = { data: tr.data, sr: buf.sampleRate, f0: f0 || 0, peak: tr.peak, rms: tr.rms };
+            var pit = pitchOf(tr.data, buf.sampleRate);
+            var s = { data: tr.data, sr: buf.sampleRate, f0: pit.f || 0, fconf: pit.c || 0, peak: tr.peak, rms: tr.rms };
             store[key] = s;
             return save(key, s).then(function () {
                 var v = verdict(s);
@@ -3151,8 +3303,9 @@ if (typeof module !== 'undefined') module.exports = SING;
     function verdict(s) {
         if (s.peak > 0.97) return { txt: 'عالي قوي — ابعد شوية عن المايك', cls: 'bad' };
         if (s.rms < 0.012) return { txt: 'واطي — قرّب الموبايل من بقك', cls: 'bad' };
-        if (!s.f0) return { txt: 'مسجّل، بس مش لاقي نغمة واضحة — جرّب تمد الصوت أكتر', cls: 'bad' };
-        return { txt: 'تمام · ' + Math.round(s.f0) + ' هرتز', cls: 'ok' };
+        if (!s.f0) return { txt: 'مسجّل، بس مش لاقي نغمة واضحة — مدّ الصوت ٣ ثواني بنفس الطبقة', cls: 'bad' };
+        if (s.f0 < 70 || s.f0 > 500) return { txt: 'النغمة بعيدة · ' + Math.round(s.f0) + ' هرتز — قرّب الموبايل من بقك وسطّي صوتك', cls: 'bad' };
+        return { txt: 'تمام · ' + Math.round(s.f0) + ' هرتز' + (s.fconf < 0.5 ? ' (نغمة مش ثابتة)' : ''), cls: 'ok' };
     }
 
     /* ---- الغنا ---- */
@@ -3336,6 +3489,17 @@ if (typeof module !== 'undefined') module.exports = SING;
         return f;
     }
 
+    function sungSylls() {
+        var txt = (document.getElementById('singLyrics') || {}).value || '';
+        txt = String(txt).trim();
+        if (!txt) return [];
+        try { return G2P.text(txt).sylls || []; } catch (e) { return []; }
+    }
+    function vowelKeyOf(v) {
+        if (v === 'i' || v === 'ai') return 'i';
+        if (v === 'u' || v === 'au') return 'u';
+        return 'a';
+    }
     function render(song) {
         if (opts.voice === 'words') return renderWords(song);
         var beat = 60 / song.bpm;
@@ -3344,6 +3508,10 @@ if (typeof module !== 'undefined') module.exports = SING;
         var master = oc.createGain(); master.gain.value = 0.9; master.connect(oc.destination);
         var step = beat / 4;
         var useMine = opts.voice === 'mine';
+        /* الكلام المكتوب: كل مقطع بياخد حرفه من اللي مسجّله، والباقي بيمدّ آخر حرف */
+        var sylls = useMine ? sungSylls() : [];
+        var si = 0, heldKey = 'a';
+        var oct = useMine ? octShift(song) * 12 : 0;
         if (!useMine) { var cv = oc.createConvolver(); cv.buffer = reverbOf(oc, 1.3); var wet = oc.createGain(); wet.gain.value = 0.38; master.connect(cv); cv.connect(wet); wet.connect(oc.destination); }
         var vowelKeys = VOW.filter(function (v) { return v.k === 'a' || v.k === 'i' || v.k === 'u' || v.k === 'e' || v.k === 'o'; }).map(function (v) { return v.k; });
         song.bars.forEach(function (b, bi) {
@@ -3357,15 +3525,25 @@ if (typeof module !== 'undefined') module.exports = SING;
                 var t = t0 + i * step;
                 var d = Math.max(0.14, (next - i) * step * 0.95);
                 if (useMine) {
-                    if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) {
-                        var cs = store.ma || store.na;
-                        singCons(oc, master, Math.max(0.01, t - 0.07), b.melody[i], cs);
+                    var syl = sylls.length ? (sylls[si] || null) : null;
+                    var key, cons = null;
+                    if (syl) {
+                        si++;
+                        key = vowelKeyOf(syl.vow);
+                        if (syl.on === 'm') cons = store.ma || null;
+                        else if (syl.on === 'n') cons = store.na || null;
+                        else if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) cons = store.ma || store.na;
+                        heldKey = key;
+                    } else {
+                        /* مفيش كلام: الحروف بتتبدّل زي الأول، وبعد ما تخلص بيمدّ آخر حرف */
+                        key = sylls.length ? heldKey : vowelKeys[vi % vowelKeys.length];
+                        if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) cons = store.ma || store.na;
+                        vi++;
                     }
-                    var key = vowelKeys[vi % vowelKeys.length];
+                    if (cons) singCons(oc, master, Math.max(0.01, t - 0.07), b.melody[i] + oct, cons);
                     var s = store[key];
                     if (!s) { s = store.a || store.i || store.u || store.e || store.o; }
-                    if (s) prev = singNote(oc, master, t, d, b.melody[i], s, prev);
-                    vi++;
+                    if (s) prev = singNote(oc, master, t, d, b.melody[i] + oct, s, prev);
                     lastOnset = i;
                 } else {
                     prev = synthNote(oc, master, t, d, b.melody[i], opts.vowel, prev, gapFromPrev >= 2);
@@ -3444,9 +3622,43 @@ if (typeof module !== 'undefined') module.exports = SING;
             var c = lc();
             var src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
             src.start(); playing = src;
-            say('بيغني · ' + Math.round(buf.duration) + ' ثانية');
+            var sh = octShift(song);
+            say('بيغني · ' + Math.round(buf.duration) + ' ثانية' + (opts.voice === 'mine' ? ' · ' + (sh === 0 ? 'زي اللحن' : (sh > 0 ? '+' : '') + sh + ' أوكتاف') : ''));
             src.onended = function () { playing = null; say('خلص.'); };
         }).catch(function () { say('الغنا فشل — جرّب تاني.'); });
+    }
+    /* مخرج الغنا: صوت لوحده أو مع اللحن والإيقاع، في ملف واحد متوازن */
+    function polish(buf) {
+        var oc = new OfflineAudioContext(2, Math.ceil((buf.duration + 0.35) * SR), SR);
+        var cv = oc.createConvolver(); cv.buffer = reverbOf(oc, 1.15);
+        var wet = oc.createGain(); wet.gain.value = 0.16;
+        var dry = oc.createGain(); dry.gain.value = 1;
+        dry.connect(oc.destination); dry.connect(cv); cv.connect(wet); wet.connect(oc.destination);
+        var b = oc.createBuffer(1, buf.length, buf.sampleRate);
+        b.getChannelData(0).set(buf.getChannelData(0));
+        var s = oc.createBufferSource(); s.buffer = b; s.connect(dry); s.start(0);
+        return oc.startRendering();
+    }
+    function mixVocal(songBuf, vocalBuf, vGain) {
+        var n = Math.max(songBuf ? songBuf.length : 0, vocalBuf ? vocalBuf.length : 0);
+        if (!n) return Promise.resolve(null);
+        var out = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: SR });
+        var L = out.getChannelData(0), R = out.getChannelData(1), i;
+        function add(buf, g) {
+            if (!buf) return;
+            var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a;
+            var m = Math.min(n, buf.length);
+            for (var k = 0; k < m; k++) { L[k] += a[k] * g; R[k] += b[k] * g; }
+        }
+        add(songBuf, 0.72);
+        add(vocalBuf, vGain || 1.05);
+        var pk = 0, v;
+        for (i = 0; i < n; i++) { v = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (v > pk) pk = v; }
+        if (pk > 0.89) { var k2 = 0.89 / pk; for (i = 0; i < n; i++) { L[i] *= k2; R[i] *= k2; } }
+        return Promise.resolve(out);
+    }
+    function fileName(base) {
+        return (window.__voicelib && window.__voicelib.safeName ? window.__voicelib.safeName(base) : 'ghina') + '.wav';
     }
     function exportWav() {
         var song = melody();
@@ -3454,14 +3666,19 @@ if (typeof module !== 'undefined') module.exports = SING;
         if (opts.voice === 'mine' && !Object.keys(store).length) { say('سجّل حروفك الأول.'); return; }
         say('بصدّر الملف…');
         render(song).then(function (buf) {
-            var blob = window.__voicelib.encodeWav(buf, 0, buf.duration);
-            var url = URL.createObjectURL(blob);
-            var a = document.createElement('a');
-            a.href = url; a.download = 'غنا.wav'; a.rel = 'noopener';
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-            say('اتنزّل ملف الغنا · ' + Math.round(buf.duration) + ' ثانية');
-        }).catch(function () { say('التصدير فشل.'); });
+            var voiced = opts.voice === 'mine' ? polish(buf) : Promise.resolve(buf);
+            var backing = opts.mix ? SongEngine.render(song) : Promise.resolve(null);
+            return Promise.all([voiced, backing]).then(function (r) {
+                var voc = r[0], mixBuf = null;
+                if (r[1]) return mixVocal(r[1], voc, 1.05);
+                return voc;
+            });
+        }).then(function (outBuf) {
+            var blob = window.__voicelib.encodeWav(outBuf, 0, outBuf.duration);
+            var name = fileName((document.getElementById('prjName') || {}).value || 'الغنا');
+            window.__voicelib.handoff(blob, name, 'audio/wav');
+            say('اتنزّل: ' + name + ' · ' + Math.round(outBuf.duration) + ' ثانية' + (opts.mix ? ' · مع الموسيقى' : ' · صوت لوحده'));
+        }).catch(function () { say('التصدير فشل — جرّب تاني.'); });
     }
     function exportRecordings() {
         var keys = VOW.map(function (v) { return v.k; }).filter(function (k) { return !!store[k]; });
@@ -3508,9 +3725,19 @@ if (typeof module !== 'undefined') module.exports = SING;
         if ($('singVib')) $('singVib').addEventListener('click', function () {
             opts.vib = !opts.vib; this.classList.toggle('on', opts.vib);
         });
+        if ($('singMix')) $('singMix').addEventListener('click', function () {
+            opts.mix = !opts.mix; this.classList.toggle('on', opts.mix);
+            say(opts.mix ? 'التنزيل جايّ مع الموسيقى' : 'التنزيل صوت لوحده');
+        });
         if ($('singVoice')) $('singVoice').addEventListener('change', function () { WD.setVoice(this.value); });
         WD.init();
         if ($('singVowel')) $('singVowel').addEventListener('change', function () { opts.vowel = this.value; });
+        if ($('singOct')) $('singOct').addEventListener('change', function () {
+            opts.oct = this.value === 'auto' ? 'auto' : +this.value;
+            var song = melody();
+            var sh = song ? octShift(song) : 0;
+            say(opts.oct === 'auto' ? ('تلقائي: ' + (sh === 0 ? 'زي اللحن' : (sh > 0 ? '+' : '') + sh + ' أوكتاف على طبقة صوتك')) : 'الطبقة اتظبطت');
+        });
     }
     /* ---- صوت الكلمات: محرك Tract في Worker، مع مخزن ومؤشر تقدّم ---- */
     var WD = (function () {
@@ -3706,7 +3933,33 @@ if (typeof module !== 'undefined') module.exports = SING;
 
     function stop() { stopRec(); if (playing) { try { playing.stop(); } catch (e) { } playing = null; } }
 
-    window.SingUI = { init: init, stop: stop, render: render, store: function () { return store; }, opts: opts };
+    window.SingUI = {
+        init: init, stop: stop, render: render, store: function () { return store; }, opts: opts,
+        lyrics: function () { var t = $('singLyrics'); return t ? t.value : ''; },
+        setLyrics: function (t) {
+            var ta = $('singLyrics');
+            if (!ta) return;
+            ta.value = t || '';
+            try { localStorage.setItem('vl_lyrics', ta.value); } catch (e) { }
+            WD.hint();
+        },
+        getOpts: function () {
+            return { voice: opts.voice, vowel: opts.vowel, legato: opts.legato, vib: opts.vib, mix: opts.mix, oct: opts.oct };
+        },
+        setOpts: function (o) {
+            if (!o) return;
+            if (o.voice) WD.setVoice(o.voice);
+            if (o.vowel) { opts.vowel = o.vowel; if ($('singVowel')) $('singVowel').value = o.vowel; }
+            if (typeof o.legato === 'boolean') { opts.legato = o.legato; if ($('singLegato')) $('singLegato').classList.toggle('on', o.legato); }
+            if (typeof o.vib === 'boolean') { opts.vib = o.vib; if ($('singVib')) $('singVib').classList.toggle('on', o.vib); }
+            if (typeof o.mix === 'boolean') { opts.mix = o.mix; if ($('singMix')) $('singMix').classList.toggle('on', o.mix); }
+            if (o.oct != null) { opts.oct = o.oct; if ($('singOct')) $('singOct').value = String(o.oct); }
+        },
+        hasVoice: function () { return Object.keys(store).length > 0; },
+        pitchOf: pitchOf,
+        mixVocal: mixVocal,
+        polish: polish
+    };
 })();
 
 (function(){
