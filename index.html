@@ -2982,7 +2982,22 @@ if (typeof module !== 'undefined') module.exports = SING;
                     refresh();
                 });
             });
-            tools.appendChild(open); tools.appendChild(ex); tools.appendChild(rm);
+            var pl = document.createElement('button');
+            pl.type = 'button'; pl.className = 'chip'; pl.textContent = '\u25B6 \u0627\u0633\u0645\u0639';
+            var playing = null, pactx = null;
+            pl.addEventListener('click', function () {
+                if (playing) { try { playing.stop(); } catch (e) { } playing = null; pl.textContent = '\u25B6 \u0627\u0633\u0645\u0639'; return; }
+                pl.textContent = '\u0628\u062C\u0647\u0632\u2026';
+                renderPiece(p).then(function (res) {
+                    if (!pactx) pactx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (pactx.state === 'suspended') pactx.resume();
+                    var src = pactx.createBufferSource();
+                    src.buffer = res.buf; src.connect(pactx.destination); src.start();
+                    playing = src; pl.textContent = '\u25A0 \u0648\u0642\u0641';
+                    src.onended = function () { playing = null; pl.textContent = '\u25B6 \u0627\u0633\u0645\u0639'; };
+                }).catch(function () { pl.textContent = '\u25B6 \u0627\u0633\u0645\u0639'; $('prjState').textContent = '\u0645\u0634 \u0642\u0627\u062F\u0631 \u0623\u0634\u063A\u0651\u0644'; });
+            });
+            tools.appendChild(open); tools.appendChild(pl); tools.appendChild(ex); tools.appendChild(rm);
             card.appendChild(tools);
             wrap.appendChild(card);
         });
@@ -3315,7 +3330,7 @@ if (typeof module !== 'undefined') module.exports = SING;
         b.getChannelData(0).set(s.data);
         return b;
     }
-    function singNote(oc, dest, t, dur, midi, s, prevRate) {
+    function singNote(oc, dest, t, dur, midi, s, prevRate, cont, gapAfter) {
         var f = 440 * Math.pow(2, (midi - 69) / 12);
         var rate = s.f0 ? (f / s.f0) : Math.pow(2, (midi - 60) / 12);
         var src = oc.createBufferSource();
@@ -3347,9 +3362,11 @@ if (typeof module !== 'undefined') module.exports = SING;
             lfo.connect(lg); lg.connect(pr);
             lfo.start(t); lfo.stop(t + dur + 0.25);
         }
-        var atk = Math.min(0.035, dur * 0.25), rel = Math.min(0.16, dur * 0.5);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.85, t + atk);
+        /* نغمة جاية ورا نغمة: مفيش هجوم ولا قطع، الصوت بيكمّل — كده الجملة بتتغنى موصولة */
+        var atk = cont ? 0.008 : Math.min(0.035, dur * 0.25);
+        var rel = gapAfter === 1 ? 0.012 : Math.min(0.16, dur * 0.5);
+        g.gain.setValueAtTime(cont ? 0.85 : 0.0001, t);
+        if (!cont) g.gain.exponentialRampToValueAtTime(0.85, t + atk);
         g.gain.setValueAtTime(0.85, t + Math.max(atk + 0.02, dur - rel));
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         src.connect(lp); lp.connect(pk); pk.connect(g); g.connect(dest);
@@ -3490,17 +3507,112 @@ if (typeof module !== 'undefined') module.exports = SING;
         return f;
     }
 
-    function sungSylls() {
-        var txt = (document.getElementById('singLyrics') || {}).value || '';
-        txt = String(txt).trim();
-        if (!txt) return [];
-        try { return G2P.text(txt).sylls || []; } catch (e) { return []; }
+    /* مقاطع الغنا: نفس تقسيم G2P بس محتفظة بحرف البداية كامل، عشان نقدر نطلع
+       أي حرف ساكن (ب ت ك ش ص ...) مش م و ن بس. */
+    function sungSylls(txt) {
+        var s = String(txt == null ? ((document.getElementById('singLyrics') || {}).value || '') : txt).trim();
+        if (!s) return [];
+        var out = [], words = s.replace(/[\u0640]/g, ' ').split(/[^\u0621-\u064A\u0671\u064B-\u0652]+/);
+        words.forEach(function (w) {
+            if (!w) return;
+            var letters = [], i, ch, code;
+            for (i = 0; i < w.length; i++) {
+                ch = w.charAt(i); code = w.charCodeAt(i);
+                if (code >= 0x064B && code <= 0x0652) continue;   /* التشكيل */
+                letters.push(ch);
+            }
+            var pend = null;
+            letters.forEach(function (c) {
+                var longA = (c === '\u0627' || c === '\u0623' || c === '\u0625' || c === '\u0622' || c === '\u0671' || c === '\u0649');
+                var isW = (c === '\u0648'), isY = (c === '\u064A');
+                if (longA) { out.push({ on: pend, v: 'a' }); pend = null; return; }
+                if (isW || isY) {
+                    if (pend) { out.push({ on: pend, v: isW ? 'u' : 'i' }); pend = null; }
+                    else pend = c;
+                    return;
+                }
+                if (c === '\u0629') { out.push({ on: pend, v: 'a' }); pend = null; return; }
+                if (c === '\u0621' || c === '\u0624' || c === '\u0626') { return; }
+                if (pend) out.push({ on: pend, v: 'a' });
+                pend = c;
+            });
+            if (pend) out.push({ on: pend, v: 'a' });
+        });
+        return out;
+    }
+    function vowelKeyOfV(v) {
+        if (v === 'i' || v === 'ai') return 'i';
+        if (v === 'u' || v === 'au') return 'u';
+        return 'a';
     }
     function vowelKeyOf(v) {
         if (v === 'i' || v === 'ai') return 'i';
         if (v === 'u' || v === 'au') return 'u';
         return 'a';
     }
+    /* الحروف الساكنة: م و ن من التسجيل، والباقي بيتعمل من ضوضاء مفلترة —
+       انفجاري (ب ت ك) أو حكي (س ش ف خ) — كل حرف من مكانه في البق. */
+    var CONS_CLASS = {
+        '\u0628': 'stop-low', '\u0645': 'nasal-m', '\u0646': 'nasal-n', '\u062a': 'stop-high', '\u0637': 'stop-high',
+        '\u062f': 'stop-mid', '\u0636': 'stop-mid', '\u0643': 'stop-velar', '\u0642': 'stop-velar',
+        '\u062c': 'affr', '\u0686': 'affr',
+        '\u0633': 'fric-high', '\u0635': 'fric-high', '\u0634': 'fric-mid', '\u0632': 'fric-voiced',
+        '\u0638': 'fric-voiced', '\u0630': 'fric-voiced', '\u062b': 'fric-soft',
+        '\u0641': 'fric-low', '\u062e': 'fric-low', '\u063a': 'fric-voiced-low',
+        '\u062d': 'breath', '\u0647': 'breath', '\u0639': 'breath-voiced',
+        '\u0644': 'liquid', '\u0631': 'liquid', '\u0648': 'glide', '\u064a': 'glide'
+    };
+    var CB = {
+        'stop-low': { f: 420, q: 1.2, d: 0.035, g: 0.42, thump: 1 },
+        'stop-mid': { f: 2100, q: 1.6, d: 0.030, g: 0.38 },
+        'stop-high': { f: 4200, q: 1.8, d: 0.028, g: 0.38 },
+        'stop-velar': { f: 1700, q: 1.4, d: 0.032, g: 0.36 },
+        'affr': { f: 3000, q: 1.2, d: 0.055, g: 0.32 },
+        'fric-high': { f: 6200, q: 0.9, d: 0.085, g: 0.24 },
+        'fric-mid': { f: 3200, q: 0.8, d: 0.085, g: 0.24 },
+        'fric-voiced': { f: 4600, q: 0.9, d: 0.07, g: 0.17 },
+        'fric-soft': { f: 5200, q: 0.9, d: 0.055, g: 0.16 },
+        'fric-low': { f: 1800, q: 0.7, d: 0.08, g: 0.18 },
+        'fric-voiced-low': { f: 1200, q: 0.7, d: 0.08, g: 0.15 },
+        'breath': { f: 1400, q: 0.5, d: 0.07, g: 0.12 },
+        'breath-voiced': { f: 900, q: 0.6, d: 0.07, g: 0.14 }
+    };
+    function consBurst(oc, dest, t, letter) {
+        var cls = CONS_CLASS[letter];
+        if (!cls) return;
+        var cfg = CB[cls];
+        if (!cfg) return;
+        var ns = oc.createBufferSource(); ns.buffer = noiseOf(oc); ns.loop = true;
+        var bp = oc.createBiquadFilter(); bp.type = 'bandpass';
+        bp.frequency.value = cfg.f; bp.Q.value = cfg.q;
+        var g = oc.createGain();
+        var st = Math.max(0.005, t - cfg.d * 0.8);
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(cfg.g, st + Math.min(0.012, cfg.d * 0.4));
+        g.gain.exponentialRampToValueAtTime(0.0001, st + cfg.d);
+        ns.connect(bp); bp.connect(g); g.connect(dest);
+        ns.start(st, Math.random() * 1.5); ns.stop(st + cfg.d + 0.02);
+        if (cfg.thump) {
+            var o = oc.createOscillator(), og = oc.createGain();
+            o.frequency.setValueAtTime(190, st);
+            o.frequency.exponentialRampToValueAtTime(90, st + 0.03);
+            og.gain.setValueAtTime(0.0001, st);
+            og.gain.linearRampToValueAtTime(0.3, st + 0.008);
+            og.gain.exponentialRampToValueAtTime(0.0001, st + 0.04);
+            o.connect(og); og.connect(dest);
+            o.start(st); o.stop(st + 0.06);
+        }
+    }
+    function onsetFor(letter) {
+        if (!letter) return null;
+        var cls = CONS_CLASS[letter];
+        if (!cls) return null;
+        if (cls === 'nasal-m') return { kind: 'sample', s: store.ma || null };
+        if (cls === 'nasal-n') return { kind: 'sample', s: store.na || null };
+        if (cls === 'liquid' || cls === 'glide') return null;
+        return { kind: 'burst', letter: letter };
+    }
+
     function render(song) {
         if (opts.voice === 'words') return renderWords(song);
         var beat = 60 / song.bpm;
@@ -3527,24 +3639,25 @@ if (typeof module !== 'undefined') module.exports = SING;
                 var d = Math.max(0.14, (next - i) * step * 0.95);
                 if (useMine) {
                     var syl = sylls.length ? (sylls[si] || null) : null;
-                    var key, cons = null;
+                    var key, on = null;
                     if (syl) {
                         si++;
-                        key = vowelKeyOf(syl.vow);
-                        if (syl.on === 'm') cons = store.ma || null;
-                        else if (syl.on === 'n') cons = store.na || null;
-                        else if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) cons = store.ma || store.na;
+                        key = vowelKeyOfV(syl.v);
+                        on = onsetFor(syl.on);
                         heldKey = key;
                     } else {
                         /* مفيش كلام: الحروف بتتبدّل زي الأول، وبعد ما تخلص بيمدّ آخر حرف */
                         key = sylls.length ? heldKey : vowelKeys[vi % vowelKeys.length];
-                        if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) cons = store.ma || store.na;
+                        if ((i === 0 || gapFromPrev >= 2) && (store.ma || store.na)) on = { kind: 'sample', s: store.ma || store.na };
                         vi++;
                     }
-                    if (cons) singCons(oc, master, Math.max(0.01, t - 0.07), b.melody[i] + oct, cons);
+                    if (on) {
+                        if (on.kind === 'sample') singCons(oc, master, Math.max(0.01, t - 0.07), b.melody[i] + oct, on.s);
+                        else consBurst(oc, master, Math.max(0.01, t - 0.02), on.letter);
+                    }
                     var s = store[key];
                     if (!s) { s = store.a || store.i || store.u || store.e || store.o; }
-                    if (s) prev = singNote(oc, master, t, d, b.melody[i] + oct, s, prev);
+                    if (s) prev = singNote(oc, master, t, d, b.melody[i] + oct, s, prev, gapFromPrev === 1, next - i);
                     lastOnset = i;
                 } else {
                     prev = synthNote(oc, master, t, d, b.melody[i], opts.vowel, prev, gapFromPrev >= 2);
@@ -3974,7 +4087,7 @@ if (typeof module !== 'undefined') module.exports = SING;
             if (o.oct != null) { opts.oct = o.oct; if ($('singOct')) $('singOct').value = String(o.oct); }
         },
         hasVoice: function () { return Object.keys(store).length > 0; },
-        pitchOf: pitchOf, resampleTo: resampleTo,
+        pitchOf: pitchOf, resampleTo: resampleTo, sylls: sungSylls,
         mixVocal: mixVocal,
         polish: polish
     };
